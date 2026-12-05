@@ -6,26 +6,27 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M2 — Desktop model selection, export & cancel: complete (2026-12-05).** The desktop shell now
-drives the full engine flow: choose any engine-advertised model and task, start or cancel a run,
-optionally export a bundle, and open the generated report or model folder.
+**M3 — CSV import & dataset profiling: complete (2026-12-05).** Bring any CSV: TinyTrain profiles
+it, suggests a target, shows per-column type/missing/unique stats, and trains on the chosen target
+— no longer limited to the bundled Iris sample.
 
 Measured outcomes:
 
-- 23 engine tests pass (unit, golden/determinism, export, JSON-Schema + live-pipe contract); Ruff
-  and `tsc` are clean.
+- 28 engine tests pass (unit, schema, golden/determinism, export, JSON-Schema + live-pipe
+  contract); Ruff and `tsc` are clean.
+- `dataset.inspect` returns row/column counts, per-column dtype/missing/unique/inferred task, a
+  suggested target, missing-cell totals, and the Zstd Parquet cache path.
+- The desktop has a CSV picker plus sample loader, a column table, a target selector with detected
+  task hints, model/task selection, cancellation, and optional bundle export with report actions.
 - Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
   process-tree kill) and the UI reports cancellation as a notice.
-- CSV inputs are cached as Zstd Parquet keyed by path/size/mtime and reused across runs.
-- `training.start` with `output.dir` writes `pipeline.joblib`, `manifest.json`, `metrics.json`,
-  `requirements.txt`, `predict.py`, and `report.html`.
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
-  training, export, and cancellation.
+  inspection, training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known gaps carried forward: the dataset and target are still hardcoded to the bundled Iris sample
-(no CSV picker yet); contracts are hand-written (no codegen); UI still lives in `apps/desktop`
-(not `packages/ui`); and the installer is unsigned with no clean-VM air-gap run.
+Known gaps carried forward: no row preview/sampling or column-exclusion UI yet; contracts are
+hand-written (no codegen); UI still lives in `apps/desktop` (not `packages/ui`); and the installer
+is unsigned with no clean-VM air-gap run.
 
 ## Repository layout
 

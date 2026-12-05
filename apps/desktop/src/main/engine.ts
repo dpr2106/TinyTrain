@@ -137,7 +137,7 @@ export class EngineClient extends EventEmitter {
     })
   }
 
-  private datasetPath(): string {
+  sampleDatasetPath(): string {
     return app.isPackaged
       ? join(process.resourcesPath, 'fixtures', 'iris.csv')
       : resolve(app.getAppPath(), '..', '..', 'fixtures', 'datasets', 'iris.csv')
@@ -147,11 +147,19 @@ export class EngineClient extends EventEmitter {
     return this.request('system.handshake')
   }
 
+  inspectDataset(path: string, target?: string): Promise<Json> {
+    const params: Json = { path }
+    if (target) {
+      params['target'] = target
+    }
+    return this.request('dataset.inspect', params)
+  }
+
   train(options: TrainOptions): Promise<Json> {
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const params: Json = {
       jobId,
-      dataset: { path: this.datasetPath(), target: 'species', task: options.task },
+      dataset: { path: options.datasetPath, target: options.target, task: options.task },
       model: options.model,
       split: { testSize: 0.2, seed: 42 }
     }

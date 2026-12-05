@@ -1,6 +1,11 @@
 /// <reference types="vite/client" />
 
-import type { DirectoryChoice, TrainOptions, TrainResponse } from '../../shared/types'
+import type {
+  InspectResponse,
+  PathChoice,
+  TrainOptions,
+  TrainResponse
+} from '../../shared/types'
 
 export {}
 
@@ -10,7 +15,10 @@ declare global {
       handshake: () => Promise<unknown>
       train: (options: TrainOptions) => Promise<TrainResponse>
       cancel: () => Promise<unknown>
-      chooseDirectory: () => Promise<DirectoryChoice>
+      chooseCsv: () => Promise<PathChoice>
+      inspectDataset: (options: { path: string; target?: string }) => Promise<InspectResponse>
+      sampleDatasetPath: () => Promise<string>
+      chooseDirectory: () => Promise<PathChoice>
       openPath: (path: string) => Promise<string>
       showItemInFolder: (path: string) => Promise<void>
       onEvent: (callback: (event: unknown) => void) => () => void

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type JSX } from 'react'
 
-import type { Task } from '../../shared/types'
+import type { DatasetProfile, Task } from '../../shared/types'
 
 type Json = Record<string, any>
 
@@ -51,6 +51,15 @@ function Metric({
   )
 }
 
+function Stat({ label, value }: { label: string; value: string | number }): JSX.Element {
+  return (
+    <div className="stat">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
 function parseModels(handshake: Json | null): string[] {
   const capabilities = handshake?.['capabilities'] as Json | undefined
   const models = capabilities?.['models']
@@ -69,8 +78,15 @@ export default function App(): JSX.Element {
   const [models, setModels] = useState<string[]>([])
   const [model, setModel] = useState('')
   const [task, setTask] = useState<Task>('auto')
+
+  const [datasetPath, setDatasetPath] = useState<string | null>(null)
+  const [profile, setProfile] = useState<DatasetProfile | null>(null)
+  const [target, setTarget] = useState('')
+  const [inspecting, setInspecting] = useState(false)
+
   const [exportEnabled, setExportEnabled] = useState(false)
   const [exportDir, setExportDir] = useState<string | null>(null)
+
   const [progress, setProgress] = useState<ProgressState | null>(null)
   const [result, setResult] = useState<Json | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -108,6 +124,56 @@ export default function App(): JSX.Element {
     }
   }, [])
 
+  const inspect = useCallback(async (path: string): Promise<void> => {
+    setInspecting(true)
+    setError(null)
+    setNotice(null)
+    setResult(null)
+    setProgress(null)
+    setProfile(null)
+    setTarget('')
+    try {
+      const response = await window.tinytrain.inspectDataset({ path })
+      if (response.ok) {
+        setProfile(response.profile)
+        const suggested =
+          response.profile.suggestedTarget ?? response.profile.columns[0]?.name ?? ''
+        setTarget(suggested)
+      } else {
+        setDatasetPath(null)
+        setError(response.error.message)
+      }
+    } catch (err) {
+      setDatasetPath(null)
+      setError(String(err))
+    } finally {
+      setInspecting(false)
+    }
+  }, [])
+
+  const chooseCsv = useCallback(async (): Promise<void> => {
+    try {
+      const choice = await window.tinytrain.chooseCsv()
+      if (choice.canceled || !choice.path) {
+        return
+      }
+      setDatasetPath(choice.path)
+      await inspect(choice.path)
+    } catch (err) {
+      setError(String(err))
+    }
+  }, [inspect])
+
+  const loadSample = useCallback(async (): Promise<void> => {
+    try {
+      const path = await window.tinytrain.sampleDatasetPath()
+      setDatasetPath(path)
+      await inspect(path)
+    } catch (err) {
+      setError(String(err))
+    }
+  }, [inspect])
+
   const chooseExportDir = useCallback(async (): Promise<string | null> => {
     try {
       const choice = await window.tinytrain.chooseDirectory()
@@ -123,6 +189,10 @@ export default function App(): JSX.Element {
   }, [])
 
   const run = useCallback(async (): Promise<void> => {
+    if (!datasetPath || !target) {
+      setError('Choose a dataset and a target column first.')
+      return
+    }
     if (!model) {
       setError('No model is available from the engine.')
       return
@@ -133,17 +203,19 @@ export default function App(): JSX.Element {
     setResult(null)
     setProgress(null)
     try {
-      let target = exportDir
-      if (exportEnabled && !target) {
-        target = await chooseExportDir()
+      let destination = exportDir
+      if (exportEnabled && !destination) {
+        destination = await chooseExportDir()
       }
-      if (exportEnabled && !target) {
+      if (exportEnabled && !destination) {
         return
       }
       const response = await window.tinytrain.train({
+        datasetPath,
+        target,
         model,
         task,
-        ...(exportEnabled && target ? { exportDir: target } : {})
+        ...(exportEnabled && destination ? { exportDir: destination } : {})
       })
       if (response.ok) {
         setResult(response.result)
@@ -157,7 +229,7 @@ export default function App(): JSX.Element {
     } finally {
       setRunning(false)
     }
-  }, [chooseExportDir, exportDir, exportEnabled, model, task])
+  }, [chooseExportDir, datasetPath, exportDir, exportEnabled, model, target, task])
 
   const cancel = useCallback(async (): Promise<void> => {
     try {
@@ -169,6 +241,7 @@ export default function App(): JSX.Element {
 
   const state = status?.['state'] ? String(status['state']) : 'connecting…'
   const engineReady = state === 'running' && Boolean(handshake)
+  const canTrain = engineReady && Boolean(datasetPath) && Boolean(target) && Boolean(model) && !inspecting
   const metrics = (result?.['metrics'] as Json | undefined) ?? undefined
   const rows = (result?.['rows'] as Json | undefined) ?? undefined
   const artifacts = (result?.['artifacts'] as Json | undefined) ?? undefined
@@ -180,12 +253,14 @@ export default function App(): JSX.Element {
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
   const reportPath =
     typeof artifacts?.['reportPath'] === 'string' ? String(artifacts['reportPath']) : null
+  const targetColumn = profile?.columns.find((column) => column.name === target)
+  const detectedTask = targetColumn?.inferredTask ?? null
 
   return (
     <div className="app">
       <header className="hero">
         <h1>TinyTrain</h1>
-        <p>Offline CPU training for tabular data — pick a model, train, and export.</p>
+        <p>Offline CPU training for tabular data — bring a CSV, train, and export.</p>
       </header>
 
       <section className="card">
@@ -202,18 +277,90 @@ export default function App(): JSX.Element {
       </section>
 
       <section className="card">
+        <h2>Dataset</h2>
+        <div className="actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void chooseCsv()}
+            disabled={running || inspecting}
+          >
+            Choose CSV…
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void loadSample()}
+            disabled={running || inspecting}
+          >
+            Load sample (Iris)
+          </button>
+        </div>
+
+        {datasetPath && <p className="muted path">{datasetPath}</p>}
+        {inspecting && <p className="muted">Inspecting dataset…</p>}
+
+        {profile && (
+          <>
+            <div className="stats">
+              <Stat label="Rows" value={profile.rows.toLocaleString()} />
+              <Stat label="Columns" value={profile.columnCount} />
+              <Stat label="Numeric" value={profile.numericColumns} />
+              <Stat label="Categorical" value={profile.categoricalColumns} />
+              <Stat label="Missing cells" value={profile.missingCells.toLocaleString()} />
+            </div>
+
+            <div className="column-table">
+              <div className="column-row head">
+                <span>Column</span>
+                <span>Type</span>
+                <span>Missing</span>
+                <span>Unique</span>
+                <span>Looks like</span>
+              </div>
+              {profile.columns.map((column) => (
+                <div
+                  className={`column-row${column.name === target ? ' selected' : ''}`}
+                  key={column.name}
+                >
+                  <span className="column-name">{column.name}</span>
+                  <span className="muted">{column.numeric ? 'numeric' : 'categorical'}</span>
+                  <span>{column.missing}</span>
+                  <span>{column.unique}</span>
+                  <span className="muted">{column.inferredTask ?? '—'}</span>
+                </div>
+              ))}
+            </div>
+            <p className="muted path">Parquet cache: {profile.parquetPath}</p>
+          </>
+        )}
+
+        {!profile && !inspecting && (
+          <p className="muted">
+            Choose a CSV file or load the bundled Iris sample to begin.
+          </p>
+        )}
+      </section>
+
+      <section className="card">
         <h2>Configuration</h2>
         <div className="field-grid">
           <label className="field">
-            <span>Model</span>
+            <span>Target column</span>
             <select
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-              disabled={running || models.length === 0}
+              value={target}
+              onChange={(event) => {
+                setTarget(event.target.value)
+                setResult(null)
+                setNotice(null)
+                setError(null)
+              }}
+              disabled={running || !profile}
             >
-              {models.map((id) => (
-                <option key={id} value={id}>
-                  {prettyModel(id)}
+              {!profile && <option value="">Choose a dataset first</option>}
+              {profile?.columns.map((column) => (
+                <option key={column.name} value={column.name}>
+                  {column.name}
                 </option>
               ))}
             </select>
@@ -229,6 +376,22 @@ export default function App(): JSX.Element {
               {TASKS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
+                </option>
+              ))}
+            </select>
+            {detectedTask && <small className="muted">Detected: {detectedTask}</small>}
+          </label>
+
+          <label className="field">
+            <span>Model</span>
+            <select
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              disabled={running || models.length === 0}
+            >
+              {models.map((id) => (
+                <option key={id} value={id}>
+                  {prettyModel(id)}
                 </option>
               ))}
             </select>
@@ -260,7 +423,7 @@ export default function App(): JSX.Element {
         )}
 
         <div className="actions">
-          <button onClick={() => void run()} disabled={running || !engineReady}>
+          <button onClick={() => void run()} disabled={running || !canTrain}>
             {running ? 'Training…' : 'Train model'}
           </button>
           {running && (

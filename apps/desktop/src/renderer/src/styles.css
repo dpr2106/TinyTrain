@@ -269,3 +269,81 @@ button.danger {
 .artifacts {
   margin-top: 18px;
 }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.stat {
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat span {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.stat strong {
+  font-size: 1.15rem;
+  color: #f8fafc;
+}
+
+.column-table {
+  margin-top: 10px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.column-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) 1fr 0.7fr 0.7fr 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  font-size: 0.85rem;
+}
+
+.column-row:last-child {
+  border-bottom: none;
+}
+
+.column-row.head {
+  position: sticky;
+  top: 0;
+  background: rgba(30, 41, 59, 0.95);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.column-row.selected {
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.column-name {
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field small {
+  color: #94a3b8;
+  font-size: 0.78rem;
+}

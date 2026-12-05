@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/dataset-profile.schema.json",
+  "title": "DatasetProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rows",
+    "columnCount",
+    "columns",
+    "suggestedTarget",
+    "inferredTaskByTarget",
+    "missingCells",
+    "numericColumns",
+    "categoricalColumns",
+    "parquetPath"
+  ],
+  "properties": {
+    "rows": { "type": "integer", "minimum": 0 },
+    "columnCount": { "type": "integer", "minimum": 0 },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "dtype", "numeric", "missing", "unique", "inferredTask"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "dtype": { "type": "string", "minLength": 1 },
+          "numeric": { "type": "boolean" },
+          "missing": { "type": "integer", "minimum": 0 },
+          "unique": { "type": "integer", "minimum": 0 },
+          "inferredTask": {
+            "type": ["string", "null"],
+            "enum": ["classification", "regression", null]
+          }
+        }
+      }
+    },
+    "suggestedTarget": { "type": ["string", "null"] },
+    "inferredTaskByTarget": {
+      "type": "object",
+      "additionalProperties": { "enum": ["classification", "regression"] }
+    },
+    "missingCells": { "type": "integer", "minimum": 0 },
+    "numericColumns": { "type": "integer", "minimum": 0 },
+    "categoricalColumns": { "type": "integer", "minimum": 0 },
+    "parquetPath": { "type": "string", "minLength": 1 }
+  }
+}

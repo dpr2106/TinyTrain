@@ -3,8 +3,10 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 
 import type {
-  DirectoryChoice,
+  DatasetProfile,
   EngineErrorInfo,
+  InspectResponse,
+  PathChoice,
   TrainOptions,
   TrainResponse
 } from '../shared/types'
@@ -39,11 +41,22 @@ function createWindow(): void {
   }
 }
 
-function normalizeOptions(value: unknown): TrainOptions {
-  const input = value && typeof value === 'object' ? (value as Partial<TrainOptions>) : {}
+function normalizeOptions(value: unknown): TrainOptions | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const input = value as Partial<TrainOptions>
+  if (typeof input.datasetPath !== 'string' || !input.datasetPath) {
+    return null
+  }
+  if (typeof input.target !== 'string' || !input.target) {
+    return null
+  }
   const task =
     input.task === 'classification' || input.task === 'regression' ? input.task : 'auto'
   const options: TrainOptions = {
+    datasetPath: input.datasetPath,
+    target: input.target,
     model: typeof input.model === 'string' && input.model ? input.model : 'logistic_regression',
     task
   }
@@ -75,8 +88,15 @@ app.whenReady().then(() => {
   ipcMain.handle('engine:handshake', () => engine.handshake())
 
   ipcMain.handle('engine:train', async (_event, value: unknown): Promise<TrainResponse> => {
+    const options = normalizeOptions(value)
+    if (!options) {
+      return {
+        ok: false,
+        error: { message: 'A dataset path and target column are required.', kind: 'request.invalid' }
+      }
+    }
     try {
-      return { ok: true, result: await engine.train(normalizeOptions(value)) }
+      return { ok: true, result: await engine.train(options) }
     } catch (error) {
       return { ok: false, error: describeError(error) }
     }
@@ -84,7 +104,43 @@ app.whenReady().then(() => {
 
   ipcMain.handle('engine:cancel', () => engine.cancel())
 
-  ipcMain.handle('dialog:chooseDirectory', async (): Promise<DirectoryChoice> => {
+  ipcMain.handle('dataset:samplePath', () => engine.sampleDatasetPath())
+
+  ipcMain.handle('dataset:chooseFile', async (): Promise<PathChoice> => {
+    if (!mainWindow) {
+      return { canceled: true }
+    }
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a CSV dataset',
+      buttonLabel: 'Open dataset',
+      properties: ['openFile'],
+      filters: [{ name: 'Tabular data', extensions: ['csv', 'tsv', 'txt'] }]
+    })
+    const selected = result.filePaths[0]
+    return result.canceled || !selected ? { canceled: true } : { canceled: false, path: selected }
+  })
+
+  ipcMain.handle('dataset:inspect', async (_event, value: unknown): Promise<InspectResponse> => {
+    try {
+      const input =
+        value && typeof value === 'object'
+          ? (value as { path?: unknown; target?: unknown })
+          : {}
+      if (typeof input.path !== 'string' || !input.path) {
+        return {
+          ok: false,
+          error: { message: 'A dataset path is required.', kind: 'request.invalid' }
+        }
+      }
+      const target = typeof input.target === 'string' && input.target ? input.target : undefined
+      const profile = (await engine.inspectDataset(input.path, target)) as unknown as DatasetProfile
+      return { ok: true, profile }
+    } catch (error) {
+      return { ok: false, error: describeError(error) }
+    }
+  })
+
+  ipcMain.handle('dialog:chooseDirectory', async (): Promise<PathChoice> => {
     if (!mainWindow) {
       return { canceled: true }
     }

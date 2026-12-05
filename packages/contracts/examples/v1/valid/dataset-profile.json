@@ -1,0 +1,52 @@
+{
+  "rows": 150,
+  "columnCount": 5,
+  "columns": [
+    {
+      "name": "sepal length (cm)",
+      "dtype": "float64",
+      "numeric": true,
+      "missing": 0,
+      "unique": 35,
+      "inferredTask": "regression"
+    },
+    {
+      "name": "sepal width (cm)",
+      "dtype": "float64",
+      "numeric": true,
+      "missing": 0,
+      "unique": 23,
+      "inferredTask": "regression"
+    },
+    {
+      "name": "petal length (cm)",
+      "dtype": "float64",
+      "numeric": true,
+      "missing": 0,
+      "unique": 43,
+      "inferredTask": "regression"
+    },
+    {
+      "name": "petal width (cm)",
+      "dtype": "float64",
+      "numeric": true,
+      "missing": 0,
+      "unique": 22,
+      "inferredTask": "regression"
+    },
+    {
+      "name": "species",
+      "dtype": "object",
+      "numeric": false,
+      "missing": 0,
+      "unique": 3,
+      "inferredTask": "classification"
+    }
+  ],
+  "suggestedTarget": "species",
+  "inferredTaskByTarget": { "species": "classification" },
+  "missingCells": 0,
+  "numericColumns": 4,
+  "categoricalColumns": 1,
+  "parquetPath": "artifacts/cache/iris-2f8a1c.parquet"
+}

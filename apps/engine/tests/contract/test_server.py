@@ -152,6 +152,22 @@ def test_server_handshake_and_training(tmp_path: Path, engine: Engine) -> None:
 
 
 @pytest.mark.contract
+def test_server_inspects_dataset(tmp_path: Path, engine: Engine) -> None:
+    csv_path = _write_dataset(tmp_path)
+    result = engine.wait_for(
+        engine.send("dataset.inspect", {"path": str(csv_path)}),
+        time.time() + 60,
+    )
+
+    assert "result" in result
+    profile = result["result"]
+    _validator("dataset-profile").validate(profile)
+    assert profile["suggestedTarget"] == "label"
+    assert profile["rows"] == 40
+    assert Path(profile["parquetPath"]).exists()
+
+
+@pytest.mark.contract
 def test_server_exports_bundle(tmp_path: Path, engine: Engine) -> None:
     bundle_dir = tmp_path / "bundle"
     request = _request("job-export", _write_dataset(tmp_path))
