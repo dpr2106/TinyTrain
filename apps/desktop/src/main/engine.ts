@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path'
 
 import { app } from 'electron'
 
+import type { TrainOptions } from '../shared/types'
+
 type Json = Record<string, unknown>
 
 interface Pending {
@@ -11,10 +13,16 @@ interface Pending {
   reject: (error: Error) => void
 }
 
+export interface EngineError extends Error {
+  code?: number
+  kind?: string
+}
+
 export class EngineClient extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
   private buffer = ''
   private nextId = 1
+  private activeJobId: string | null = null
   private readonly pending = new Map<number, Pending>()
 
   private engineCommand(): { command: string; args: string[] } {
@@ -51,6 +59,7 @@ export class EngineClient extends EventEmitter {
     child.on('exit', (code) => {
       this.emit('status', { state: 'stopped', code })
       this.child = null
+      this.activeJobId = null
       for (const entry of this.pending.values()) {
         entry.reject(new Error(`engine exited (${code ?? 'unknown'})`))
       }
@@ -85,7 +94,22 @@ export class EngineClient extends EventEmitter {
       }
       this.pending.delete(id)
       if ('error' in message) {
-        entry.reject(new Error(JSON.stringify(message['error'])))
+        const payload =
+          message['error'] && typeof message['error'] === 'object'
+            ? (message['error'] as Json)
+            : {}
+        const data =
+          payload['data'] && typeof payload['data'] === 'object'
+            ? (payload['data'] as Json)
+            : {}
+        const error = new Error(String(payload['message'] ?? 'engine error')) as EngineError
+        if (typeof payload['code'] === 'number') {
+          error.code = payload['code']
+        }
+        if (typeof data['kind'] === 'string') {
+          error.kind = data['kind']
+        }
+        entry.reject(error)
       } else {
         entry.resolve(message['result'] as Json)
       }
@@ -113,20 +137,41 @@ export class EngineClient extends EventEmitter {
     })
   }
 
+  private datasetPath(): string {
+    return app.isPackaged
+      ? join(process.resourcesPath, 'fixtures', 'iris.csv')
+      : resolve(app.getAppPath(), '..', '..', 'fixtures', 'datasets', 'iris.csv')
+  }
+
   handshake(): Promise<Json> {
     return this.request('system.handshake')
   }
 
-  trainDemo(): Promise<Json> {
-    const csvPath = app.isPackaged
-      ? join(process.resourcesPath, 'fixtures', 'iris.csv')
-      : resolve(app.getAppPath(), '..', '..', 'fixtures', 'datasets', 'iris.csv')
-    return this.request('training.start', {
-      jobId: `job-${Date.now()}`,
-      dataset: { path: csvPath, target: 'species', task: 'auto' },
-      model: 'logistic_regression',
+  train(options: TrainOptions): Promise<Json> {
+    const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const params: Json = {
+      jobId,
+      dataset: { path: this.datasetPath(), target: 'species', task: options.task },
+      model: options.model,
       split: { testSize: 0.2, seed: 42 }
+    }
+    if (options.exportDir) {
+      params['output'] = { dir: options.exportDir }
+    }
+    this.activeJobId = jobId
+    return this.request('training.start', params).finally(() => {
+      if (this.activeJobId === jobId) {
+        this.activeJobId = null
+      }
     })
+  }
+
+  cancel(): Promise<Json> {
+    const jobId = this.activeJobId
+    if (!jobId) {
+      return Promise.resolve({ cancelled: false, reason: 'no active job' })
+    }
+    return this.request('training.cancel', { jobId })
   }
 
   stop(): void {

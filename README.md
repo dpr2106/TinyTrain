@@ -6,16 +6,16 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M1 — Training pipeline & model export: complete (2026-12-05).** The offline vertical slice now
-covers the full training path: typed Parquet caching, an isolated worker with cancellation, async
-JSON-RPC progress, and a versioned `.tinytrain` bundle with a self-contained HTML report.
+**M2 — Desktop model selection, export & cancel: complete (2026-12-05).** The desktop shell now
+drives the full engine flow: choose any engine-advertised model and task, start or cancel a run,
+optionally export a bundle, and open the generated report or model folder.
 
-Measured M1 outcomes:
+Measured outcomes:
 
 - 23 engine tests pass (unit, golden/determinism, export, JSON-Schema + live-pipe contract); Ruff
-  is clean.
+  and `tsc` are clean.
 - Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
-  process-tree kill) without disturbing the server.
+  process-tree kill) and the UI reports cancellation as a notice.
 - CSV inputs are cached as Zstd Parquet keyed by path/size/mtime and reused across runs.
 - `training.start` with `output.dir` writes `pipeline.joblib`, `manifest.json`, `metrics.json`,
   `requirements.txt`, `predict.py`, and `report.html`.
@@ -23,9 +23,9 @@ Measured M1 outcomes:
   training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known M1 gaps carried forward: the desktop UI does not yet expose export, cancel, or model
-selection; contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not
-`packages/ui`); and the installer is unsigned with no clean-VM air-gap run.
+Known gaps carried forward: the dataset and target are still hardcoded to the bundled Iris sample
+(no CSV picker yet); contracts are hand-written (no codegen); UI still lives in `apps/desktop`
+(not `packages/ui`); and the installer is unsigned with no clean-VM air-gap run.
 
 ## Repository layout
 
