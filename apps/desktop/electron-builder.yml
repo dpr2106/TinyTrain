@@ -1,0 +1,19 @@
+appId: com.tinytrain.app
+productName: TinyTrain
+directories:
+  output: ../../artifacts/installers
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: ../../fixtures/datasets/iris.csv
+    to: fixtures/iris.csv
+  - from: ../engine/dist/tinytrain-engine
+    to: engine
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

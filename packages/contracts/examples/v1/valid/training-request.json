@@ -1,0 +1,8 @@
+{
+  "jobId": "job-0001",
+  "dataset": { "path": "fixtures/datasets/iris.csv", "target": "species", "task": "auto" },
+  "model": "logistic_regression",
+  "cacheDir": "artifacts/cache",
+  "output": { "dir": "artifacts/models/job-0001" },
+  "split": { "testSize": 0.2, "seed": 42 }
+}

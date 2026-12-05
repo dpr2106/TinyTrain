@@ -1,0 +1,6 @@
+"""PyInstaller entrypoint. Runs the engine CLI with package-relative imports intact."""
+
+from tinytrain_engine.__main__ import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/handshake.schema.json",
+  "title": "HandshakeResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "engineVersion", "capabilities"],
+  "properties": {
+    "protocolVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "engineVersion": { "type": "string", "minLength": 1 },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tasks", "models", "exportFormats"],
+      "properties": {
+        "cancellation": { "type": "boolean" },
+        "tasks": {
+          "type": "array",
+          "items": { "enum": ["classification", "regression"] },
+          "uniqueItems": true
+        },
+        "models": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "exportFormats": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}

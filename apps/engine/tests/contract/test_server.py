@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parents[4]
+SCHEMAS = ROOT / "packages" / "contracts" / "schemas" / "v1"
+
+
+def _validator(name: str) -> Draft202012Validator:
+    schema = json.loads((SCHEMAS / f"{name}.schema.json").read_text(encoding="utf-8"))
+    return Draft202012Validator(schema)
+
+
+def _reader(stream: Any, sink: queue.Queue[str | None]) -> None:
+    for line in stream:
+        sink.put(line.rstrip("\n"))
+    sink.put(None)
+
+
+def _next(sink: queue.Queue[str | None], deadline: float) -> dict[str, Any]:
+    remaining = deadline - time.time()
+    if remaining <= 0:
+        raise TimeoutError("timed out waiting for engine output")
+    try:
+        line = sink.get(timeout=remaining)
+    except queue.Empty as exc:
+        raise TimeoutError("timed out waiting for engine output") from exc
+    if line is None:
+        raise RuntimeError("engine closed stdout")
+    return json.loads(line)
+
+
+class Engine:
+    def __init__(self, cache_dir: Path) -> None:
+        env = os.environ.copy()
+        env["TINYTRAIN_CACHE_DIR"] = str(cache_dir)
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "tinytrain_engine", "serve"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            env=env,
+        )
+        assert self.proc.stdin is not None
+        assert self.proc.stdout is not None
+        self.sink: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=_reader, args=(self.proc.stdout, self.sink), daemon=True).start()
+        self._id = 0
+
+    def send(self, method: str, params: dict[str, Any] | None = None) -> int:
+        self._id += 1
+        message: dict[str, Any] = {"jsonrpc": "2.0", "id": self._id, "method": method}
+        if params is not None:
+            message["params"] = params
+        self.proc.stdin.write(json.dumps(message) + "\n")
+        self.proc.stdin.flush()
+        return self._id
+
+    def next(self, deadline: float) -> dict[str, Any]:
+        return _next(self.sink, deadline)
+
+    def wait_for(
+        self,
+        request_id: int,
+        deadline: float,
+        messages: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        while True:
+            message = self.next(deadline)
+            if messages is not None:
+                messages.append(message)
+            if message.get("id") == request_id:
+                return message
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            try:
+                self.send("system.shutdown")
+            except Exception:  # noqa: BLE001 - best-effort shutdown
+                pass
+        try:
+            self.proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+
+
+@pytest.fixture()
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    instance = Engine(tmp_path / "cache")
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def _write_dataset(tmp_path: Path) -> Path:
+    csv_path = tmp_path / "data.csv"
+    pd.DataFrame(
+        {
+            "x1": list(range(40)),
+            "region": ["a", "b", "c", "a"] * 10,
+            "label": ["no", "yes"] * 20,
+        }
+    ).to_csv(csv_path, index=False)
+    return csv_path
+
+
+def _request(job_id: str, csv_path: Path, model: str = "logistic_regression") -> dict[str, Any]:
+    return {
+        "jobId": job_id,
+        "dataset": {"path": str(csv_path), "target": "label", "task": "auto"},
+        "model": model,
+        "split": {"testSize": 0.25, "seed": 42},
+    }
+
+
+@pytest.mark.contract
+def test_server_handshake_and_training(tmp_path: Path, engine: Engine) -> None:
+    handshake = engine.wait_for(engine.send("system.handshake"), time.time() + 30)
+    assert "result" in handshake
+    _validator("handshake").validate(handshake["result"])
+
+    messages: list[dict[str, Any]] = []
+    request_id = engine.send("training.start", _request("job-test", _write_dataset(tmp_path)))
+    result = engine.wait_for(request_id, time.time() + 90, messages=messages)
+
+    progress = [m for m in messages if m.get("method") == "training.progress"]
+    assert progress
+    for message in progress:
+        _validator("progress-event").validate(message["params"])
+
+    assert "result" in result
+    _validator("training-result").validate(result["result"])
+    assert result["result"]["jobId"] == "job-test"
+
+
+@pytest.mark.contract
+def test_server_exports_bundle(tmp_path: Path, engine: Engine) -> None:
+    bundle_dir = tmp_path / "bundle"
+    request = _request("job-export", _write_dataset(tmp_path))
+    request["output"] = {"dir": str(bundle_dir)}
+
+    result = engine.wait_for(engine.send("training.start", request), time.time() + 90)
+    assert "result" in result
+    _validator("training-result").validate(result["result"])
+
+    artifacts = result["result"]["artifacts"]
+    for key in (
+        "bundleDir",
+        "modelPath",
+        "manifestPath",
+        "metricsPath",
+        "reportPath",
+        "predictScript",
+        "requirementsPath",
+    ):
+        assert Path(artifacts[key]).exists()
+
+    parquet_path = Path(result["result"]["parquetPath"])
+    assert parquet_path.exists()
+    assert parquet_path.parent == tmp_path / "cache"
+
+
+@pytest.mark.contract
+def test_server_cancel(tmp_path: Path, engine: Engine) -> None:
+    request_id = engine.send(
+        "training.start",
+        _request("job-cancel", _write_dataset(tmp_path), model="random_forest_classifier"),
+    )
+    cancel_id = engine.send("training.cancel", {"jobId": "job-cancel"})
+
+    deadline = time.time() + 90
+    cancelled_error: dict[str, Any] | None = None
+    cancel_result: dict[str, Any] | None = None
+    while cancelled_error is None or cancel_result is None:
+        message = engine.next(deadline)
+        if message.get("id") == request_id:
+            cancelled_error = message.get("error")
+        elif message.get("id") == cancel_id:
+            cancel_result = message.get("result")
+
+    assert cancelled_error is not None
+    assert cancelled_error["data"]["kind"] == "training.cancelled"
+    assert cancel_result is not None
+    assert cancel_result["cancelled"] is True

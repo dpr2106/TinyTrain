@@ -1,0 +1,13 @@
+{
+  "jobId": "job-0002",
+  "task": "regression",
+  "model": "hist_gradient_boosting_regressor",
+  "modelLabel": "Histogram Gradient Boosting (regression)",
+  "target": "target",
+  "rows": { "total": 300, "used": 300, "train": 240, "test": 60, "droppedMissingTarget": 0 },
+  "features": { "numeric": ["f0", "f1", "f2"], "categorical": [], "droppedConstant": [] },
+  "metrics": { "mae": 23.4, "rmse": 33.57, "r2": 0.924, "mape": 0.728 },
+  "labels": [],
+  "featureImportance": null,
+  "timingMs": 765
+}

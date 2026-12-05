@@ -1,0 +1,39 @@
+# Node
+node_modules/
+dist/
+out/
+*.tsbuildinfo
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# App builds
+artifacts/
+release/
+apps/desktop/dist/
+apps/desktop/out/
+apps/engine/build/dist/
+apps/engine/build/build/
+apps/engine/build/.pyi/
+
+# Bundled binaries / large data
+third_party/wheels/*
+!third_party/wheels/.gitkeep
+third_party/models/*
+!third_party/models/.gitkeep
+fixtures/datasets/large/
+
+# Env / logs / OS
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

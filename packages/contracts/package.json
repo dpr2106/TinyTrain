@@ -1,0 +1,6 @@
+{
+  "name": "@tinytrain/contracts",
+  "version": "0.0.1",
+  "private": true,
+  "description": "JSON Schema contracts shared by the TinyTrain UI and engine"
+}

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/training-result.schema.json",
+  "title": "TrainingResult",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["jobId", "task", "model", "target", "rows", "metrics"],
+  "properties": {
+    "jobId": { "type": "string", "minLength": 1 },
+    "task": { "enum": ["classification", "regression"] },
+    "model": { "type": "string", "minLength": 1 },
+    "modelLabel": { "type": "string" },
+    "target": { "type": "string", "minLength": 1 },
+    "parquetPath": { "type": "string", "minLength": 1 },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "bundleDir",
+        "modelPath",
+        "manifestPath",
+        "reportPath",
+        "predictScript",
+        "requirementsPath"
+      ],
+      "properties": {
+        "bundleDir": { "type": "string" },
+        "modelPath": { "type": "string" },
+        "manifestPath": { "type": "string" },
+        "metricsPath": { "type": "string" },
+        "reportPath": { "type": "string" },
+        "predictScript": { "type": "string" },
+        "requirementsPath": { "type": "string" }
+      }
+    },
+    "rows": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "train", "test"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "used": { "type": "integer", "minimum": 0 },
+        "train": { "type": "integer", "minimum": 0 },
+        "test": { "type": "integer", "minimum": 0 },
+        "droppedMissingTarget": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "numeric": { "type": "array", "items": { "type": "string" } },
+        "categorical": { "type": "array", "items": { "type": "string" } },
+        "droppedConstant": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "metrics": { "type": "object" },
+    "labels": { "type": "array", "items": { "type": "string" } },
+    "featureImportance": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "importance"],
+        "properties": {
+          "feature": { "type": "string" },
+          "importance": { "type": "number" }
+        }
+      }
+    },
+    "timingMs": { "type": "integer", "minimum": 0 }
+  }
+}

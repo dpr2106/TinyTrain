@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/error.schema.json",
+  "title": "ProtocolError",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "message"],
+  "properties": {
+    "kind": { "type": "string", "minLength": 1 },
+    "message": { "type": "string" },
+    "retriable": { "type": "boolean" },
+    "detail": { "type": "object" }
+  }
+}

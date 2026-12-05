@@ -1,0 +1,10 @@
+{
+  "protocolVersion": "1.0.0",
+  "engineVersion": "0.1.0",
+  "capabilities": {
+    "tasks": ["classification", "regression"],
+    "models": ["logistic_regression", "hist_gradient_boosting_classifier"],
+    "exportFormats": ["bundle"],
+    "cancellation": true
+  }
+}

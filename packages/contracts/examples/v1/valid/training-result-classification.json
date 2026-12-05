@@ -1,0 +1,37 @@
+{
+  "jobId": "job-0001",
+  "task": "classification",
+  "model": "logistic_regression",
+  "modelLabel": "Logistic Regression",
+  "target": "species",
+  "parquetPath": "artifacts/cache/2f8a1c.parquet",
+  "artifacts": {
+    "bundleDir": "artifacts/models/job-0001",
+    "modelPath": "artifacts/models/job-0001/pipeline.joblib",
+    "manifestPath": "artifacts/models/job-0001/manifest.json",
+    "metricsPath": "artifacts/models/job-0001/metrics.json",
+    "reportPath": "artifacts/models/job-0001/report.html",
+    "predictScript": "artifacts/models/job-0001/predict.py",
+    "requirementsPath": "artifacts/models/job-0001/requirements.txt"
+  },
+  "rows": { "total": 150, "used": 150, "train": 120, "test": 30, "droppedMissingTarget": 0 },
+  "features": {
+    "numeric": ["sepal length (cm)", "sepal width (cm)", "petal length (cm)", "petal width (cm)"],
+    "categorical": [],
+    "droppedConstant": []
+  },
+  "metrics": {
+    "accuracy": 0.9333,
+    "balancedAccuracy": 0.9333,
+    "f1Macro": 0.9333,
+    "precisionMacro": 0.9333,
+    "recallMacro": 0.9333,
+    "confusionMatrix": { "labels": ["setosa", "versicolor", "virginica"], "matrix": [[10, 0, 0], [0, 9, 1], [0, 1, 9]] }
+  },
+  "labels": ["setosa", "versicolor", "virginica"],
+  "featureImportance": [
+    { "feature": "petal length (cm)", "importance": 0.93 },
+    { "feature": "petal width (cm)", "importance": 0.86 }
+  ],
+  "timingMs": 120
+}

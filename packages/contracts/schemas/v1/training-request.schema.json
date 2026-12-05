@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/training-request.schema.json",
+  "title": "TrainingRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["jobId", "dataset", "model"],
+  "properties": {
+    "jobId": { "type": "string", "minLength": 1 },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "target"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 },
+        "task": { "enum": ["classification", "regression", "auto"] }
+      }
+    },
+    "model": { "type": "string", "minLength": 1 },
+    "cacheDir": { "type": "string", "minLength": 1 },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "minLength": 1 }
+      }
+    },
+    "split": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "testSize": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+        "seed": { "type": "integer" }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxSeconds": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

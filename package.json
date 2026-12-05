@@ -1,0 +1,14 @@
+{
+  "name": "tinytrain",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Offline desktop classical-ML training for low-spec computers",
+  "scripts": {
+    "dev": "pnpm --filter @tinytrain/desktop dev",
+    "build": "pnpm --filter @tinytrain/desktop build",
+    "package": "pnpm --filter @tinytrain/desktop package",
+    "test:py": "uv run --project apps/engine pytest -m \"not perf\"",
+    "test:contract": "uv run --project apps/engine pytest apps/engine/tests/contract",
+    "verify": "pnpm test:py"
+  }
+}

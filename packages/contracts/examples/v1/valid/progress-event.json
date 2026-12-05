@@ -1,0 +1,7 @@
+{
+  "jobId": "job-0001",
+  "seq": 3,
+  "phase": "fitting",
+  "progress": 0.45,
+  "message": "training Logistic Regression"
+}

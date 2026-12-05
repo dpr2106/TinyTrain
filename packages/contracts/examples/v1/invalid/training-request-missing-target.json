@@ -1,0 +1,5 @@
+{
+  "jobId": "job-0003",
+  "dataset": { "path": "fixtures/datasets/iris.csv" },
+  "model": "logistic_regression"
+}
