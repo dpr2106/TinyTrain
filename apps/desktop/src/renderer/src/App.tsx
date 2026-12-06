@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState, type JSX } from 'react'
 
-import type { DatasetProfile, Task } from '../../shared/types'
+import type {
+  DatasetPreview,
+  DatasetProfile,
+  EngineErrorInfo,
+  PreviewCell,
+  Task
+} from '../../shared/types'
 
 type Json = Record<string, any>
 
@@ -20,6 +26,8 @@ const TASKS: Array<{ value: Task; label: string }> = [
   { value: 'classification', label: 'Classification' },
   { value: 'regression', label: 'Regression' }
 ]
+
+const PREVIEW_ROWS = 12
 
 function prettyModel(id: string): string {
   return id
@@ -72,6 +80,35 @@ function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function formatCell(value: PreviewCell | undefined): string {
+  if (value === null || value === undefined) {
+    return '—'
+  }
+  if (typeof value === 'boolean') {
+    return value ? 'true' : 'false'
+  }
+  return String(value)
+}
+
+function friendlyError(info: EngineErrorInfo): string {
+  switch (info.kind) {
+    case 'dataset.not_found':
+      return 'That file could not be found. It may have been moved, renamed, or deleted.'
+    case 'dataset.empty':
+      return 'That file has no rows to train on.'
+    case 'dataset.parse_error':
+      return info.message || 'That file could not be parsed as a CSV.'
+    case 'model.incompatible':
+      return 'That model does not support the selected task. Choose a different model or task.'
+    case 'training.insufficient_data':
+      return info.message || 'There is not enough usable data to train this model.'
+    case 'training.cancelled':
+      return 'Training was cancelled.'
+    default:
+      return info.message
+  }
+}
+
 export default function App(): JSX.Element {
   const [status, setStatus] = useState<Json | null>(null)
   const [handshake, setHandshake] = useState<Json | null>(null)
@@ -81,8 +118,11 @@ export default function App(): JSX.Element {
 
   const [datasetPath, setDatasetPath] = useState<string | null>(null)
   const [profile, setProfile] = useState<DatasetProfile | null>(null)
+  const [preview, setPreview] = useState<DatasetPreview | null>(null)
   const [target, setTarget] = useState('')
+  const [excluded, setExcluded] = useState<string[]>([])
   const [inspecting, setInspecting] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
 
   const [exportEnabled, setExportEnabled] = useState(false)
   const [exportDir, setExportDir] = useState<string | null>(null)
@@ -101,6 +141,10 @@ export default function App(): JSX.Element {
         setProgress(event.params)
       }
     })
+    window.tinytrain
+      .getStatus()
+      .then((value) => setStatus(value as Json))
+      .catch(() => undefined)
     window.tinytrain
       .handshake()
       .then((value) => {
@@ -126,14 +170,23 @@ export default function App(): JSX.Element {
 
   const inspect = useCallback(async (path: string): Promise<void> => {
     setInspecting(true)
+    setPreviewing(true)
     setError(null)
     setNotice(null)
     setResult(null)
     setProgress(null)
     setProfile(null)
+    setPreview(null)
     setTarget('')
+    setExcluded([])
     try {
-      const response = await window.tinytrain.inspectDataset({ path })
+      const [response, previewResponse] = await Promise.all([
+        window.tinytrain.inspectDataset({ path }),
+        window.tinytrain.previewDataset({ path, limit: PREVIEW_ROWS })
+      ])
+      if (previewResponse.ok) {
+        setPreview(previewResponse.preview)
+      }
       if (response.ok) {
         setProfile(response.profile)
         const suggested =
@@ -141,13 +194,14 @@ export default function App(): JSX.Element {
         setTarget(suggested)
       } else {
         setDatasetPath(null)
-        setError(response.error.message)
+        setError(friendlyError(response.error))
       }
     } catch (err) {
       setDatasetPath(null)
       setError(String(err))
     } finally {
       setInspecting(false)
+      setPreviewing(false)
     }
   }, [])
 
@@ -173,6 +227,20 @@ export default function App(): JSX.Element {
       setError(String(err))
     }
   }, [inspect])
+
+  const toggleExcluded = useCallback(
+    (name: string): void => {
+      if (name === target) {
+        return
+      }
+      setExcluded((current) =>
+        current.includes(name)
+          ? current.filter((entry) => entry !== name)
+          : [...current, name]
+      )
+    },
+    [target]
+  )
 
   const chooseExportDir = useCallback(async (): Promise<string | null> => {
     try {
@@ -215,6 +283,7 @@ export default function App(): JSX.Element {
         target,
         model,
         task,
+        ...(excluded.length > 0 ? { dropColumns: excluded } : {}),
         ...(exportEnabled && destination ? { exportDir: destination } : {})
       })
       if (response.ok) {
@@ -222,14 +291,14 @@ export default function App(): JSX.Element {
       } else if (response.error.kind === 'training.cancelled') {
         setNotice('Training cancelled.')
       } else {
-        setError(response.error.message)
+        setError(friendlyError(response.error))
       }
     } catch (err) {
       setError(String(err))
     } finally {
       setRunning(false)
     }
-  }, [chooseExportDir, datasetPath, exportDir, exportEnabled, model, target, task])
+  }, [chooseExportDir, datasetPath, excluded, exportDir, exportEnabled, model, target, task])
 
   const cancel = useCallback(async (): Promise<void> => {
     try {
@@ -241,43 +310,71 @@ export default function App(): JSX.Element {
 
   const state = status?.['state'] ? String(status['state']) : 'connecting…'
   const engineReady = state === 'running' && Boolean(handshake)
-  const canTrain = engineReady && Boolean(datasetPath) && Boolean(target) && Boolean(model) && !inspecting
   const metrics = (result?.['metrics'] as Json | undefined) ?? undefined
   const rows = (result?.['rows'] as Json | undefined) ?? undefined
   const artifacts = (result?.['artifacts'] as Json | undefined) ?? undefined
+  const resultFeatures = (result?.['features'] as Json | undefined) ?? undefined
   const resultTask = typeof result?.['task'] === 'string' ? String(result['task']) : null
   const importance: FeatureImportance[] = Array.isArray(result?.['featureImportance'])
     ? (result['featureImportance'] as FeatureImportance[]).slice(0, 6)
     : []
+  const maxImportance = Math.max(
+    1e-9,
+    ...importance.map((entry) => Math.abs(entry.importance))
+  )
   const bundleDir =
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
   const reportPath =
     typeof artifacts?.['reportPath'] === 'string' ? String(artifacts['reportPath']) : null
+  const droppedRequested = Array.isArray(resultFeatures?.['droppedRequested'])
+    ? (resultFeatures['droppedRequested'] as string[])
+    : []
+
   const targetColumn = profile?.columns.find((column) => column.name === target)
   const detectedTask = targetColumn?.inferredTask ?? null
+  const featureColumns = profile
+    ? profile.columns.filter((column) => column.name !== target)
+    : []
+  const includedCount = featureColumns.filter(
+    (column) => !excluded.includes(column.name)
+  ).length
+  const columnMeta = new Map(
+    (profile?.columns ?? []).map((column) => [column.name, column] as const)
+  )
+  const canTrain =
+    engineReady &&
+    Boolean(datasetPath) &&
+    Boolean(target) &&
+    Boolean(model) &&
+    !inspecting &&
+    includedCount > 0
 
   return (
     <div className="app">
       <header className="hero">
-        <h1>TinyTrain</h1>
-        <p>Offline CPU training for tabular data — bring a CSV, train, and export.</p>
+        <div className="hero-copy">
+          <p className="eyebrow">Offline · CPU-only · tabular</p>
+          <h1>TinyTrain</h1>
+          <p className="lede">
+            Bring a CSV. Profile it, shape the feature set, train, and export — all on this
+            machine.
+          </p>
+        </div>
+        <div className="engine-pill" data-state={state}>
+          <span className="dot" />
+          <span className="pill-state">{state}</span>
+          {handshake && (
+            <span className="pill-meta">
+              v{String(handshake['engineVersion'])} · {models.length} models
+            </span>
+          )}
+        </div>
       </header>
 
       <section className="card">
-        <h2>Engine</h2>
-        <p>
-          Status: <strong>{state}</strong>
-        </p>
-        {handshake && (
-          <p className="muted">
-            engine v{String(handshake['engineVersion'])} · protocol v
-            {String(handshake['protocolVersion'])} · {models.length} models
-          </p>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Dataset</h2>
+        <h2>
+          <span className="step">01</span> Dataset
+        </h2>
         <div className="actions">
           <button
             type="button"
@@ -310,28 +407,140 @@ export default function App(): JSX.Element {
               <Stat label="Missing cells" value={profile.missingCells.toLocaleString()} />
             </div>
 
-            <div className="column-table">
-              <div className="column-row head">
-                <span>Column</span>
-                <span>Type</span>
-                <span>Missing</span>
-                <span>Unique</span>
-                <span>Looks like</span>
-              </div>
-              {profile.columns.map((column) => (
-                <div
-                  className={`column-row${column.name === target ? ' selected' : ''}`}
-                  key={column.name}
-                >
-                  <span className="column-name">{column.name}</span>
-                  <span className="muted">{column.numeric ? 'numeric' : 'categorical'}</span>
-                  <span>{column.missing}</span>
-                  <span>{column.unique}</span>
-                  <span className="muted">{column.inferredTask ?? '—'}</span>
+            <div className="dataset-workbench">
+              <div className="preview-pane">
+                <div className="pane-head">
+                  <h3>Preview</h3>
+                  <span className="badge">
+                    {previewing
+                      ? 'loading…'
+                      : preview
+                        ? `${preview.rows.length}${preview.truncated ? '+' : ''} rows`
+                        : 'unavailable'}
+                  </span>
                 </div>
-              ))}
+                {preview ? (
+                  <div className="preview-scroll">
+                    <table className="preview-table">
+                      <thead>
+                        <tr>
+                          {preview.columns.map((name) => {
+                            const meta = columnMeta.get(name)
+                            const isTarget = name === target
+                            const isExcluded = excluded.includes(name)
+                            return (
+                              <th
+                                key={name}
+                                className={`${isTarget ? 'is-target' : ''}${
+                                  isExcluded ? ' is-excluded' : ''
+                                }`}
+                              >
+                                <span className="col-head">
+                                  <span
+                                    className={`type-dot ${meta?.numeric ? 'num' : 'cat'}`}
+                                  />
+                                  <span className="col-name">{name}</span>
+                                  {isTarget && <span className="tag">target</span>}
+                                </span>
+                              </th>
+                            )
+                          })}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {preview.rows.map((row, rowIndex) => (
+                          <tr key={rowIndex}>
+                            {preview.columns.map((name) => {
+                              const isTarget = name === target
+                              const isExcluded = excluded.includes(name)
+                              return (
+                                <td
+                                  key={name}
+                                  className={`${isTarget ? 'is-target' : ''}${
+                                    isExcluded ? ' is-excluded' : ''
+                                  }`}
+                                  title={formatCell(row[name])}
+                                >
+                                  {formatCell(row[name])}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="muted pane-empty">
+                    {previewing
+                      ? 'Loading rows…'
+                      : 'No preview available for this dataset.'}
+                  </p>
+                )}
+              </div>
+
+              <aside className="feature-pane">
+                <div className="pane-head">
+                  <h3>Feature set</h3>
+                  <span className="badge">
+                    {includedCount} of {featureColumns.length}
+                  </span>
+                </div>
+                <p className="hint">Toggle a column off to exclude it from training.</p>
+                <div className="feature-list">
+                  {profile.columns.map((column) => {
+                    const isTarget = column.name === target
+                    const isExcluded = excluded.includes(column.name)
+                    return (
+                      <button
+                        type="button"
+                        key={column.name}
+                        className={`feature-row${isTarget ? ' is-target' : ''}${
+                          isExcluded ? ' is-excluded' : ''
+                        }`}
+                        onClick={() => toggleExcluded(column.name)}
+                        disabled={isTarget || running}
+                        aria-pressed={isTarget ? true : !isExcluded}
+                        title={
+                          isTarget
+                            ? 'Target columns cannot be excluded'
+                            : 'Toggle feature'
+                        }
+                      >
+                        <span className={`type-dot ${column.numeric ? 'num' : 'cat'}`} />
+                        <span className="feature-name">{column.name}</span>
+                        <span className="feature-meta">
+                          {column.missing > 0
+                            ? `${column.missing} missing`
+                            : `${column.unique} unique`}
+                        </span>
+                        {isTarget ? (
+                          <span className="tag">target</span>
+                        ) : (
+                          <span
+                            className={`switch${isExcluded ? '' : ' on'}`}
+                            aria-hidden="true"
+                          >
+                            <span />
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                {excluded.length > 0 && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => setExcluded([])}
+                    disabled={running}
+                  >
+                    Reset exclusions
+                  </button>
+                )}
+              </aside>
             </div>
-            <p className="muted path">Parquet cache: {profile.parquetPath}</p>
+            <p className="muted path cache-path">Parquet cache: {profile.parquetPath}</p>
           </>
         )}
 
@@ -343,14 +552,18 @@ export default function App(): JSX.Element {
       </section>
 
       <section className="card">
-        <h2>Configuration</h2>
+        <h2>
+          <span className="step">02</span> Configuration
+        </h2>
         <div className="field-grid">
           <label className="field">
             <span>Target column</span>
             <select
               value={target}
               onChange={(event) => {
-                setTarget(event.target.value)
+                const nextTarget = event.target.value
+                setTarget(nextTarget)
+                setExcluded((current) => current.filter((name) => name !== nextTarget))
                 setResult(null)
                 setNotice(null)
                 setError(null)
@@ -398,6 +611,18 @@ export default function App(): JSX.Element {
           </label>
         </div>
 
+        <div className="run-summary">
+          <span className="summary-chip">
+            Target <strong>{target || '—'}</strong>
+          </span>
+          <span className="summary-chip">
+            <strong>{includedCount}</strong> features
+          </span>
+          {excluded.length > 0 && (
+            <span className="summary-chip warn">{excluded.length} excluded</span>
+          )}
+        </div>
+
         <label className="check">
           <input
             type="checkbox"
@@ -438,7 +663,11 @@ export default function App(): JSX.Element {
             <div className="progress" aria-label="training progress">
               <div
                 className="bar"
-                style={{ width: `${Math.round(Math.max(0, Math.min(1, progress.progress)) * 100)}%` }}
+                style={{
+                  width: `${Math.round(
+                    Math.max(0, Math.min(1, progress.progress)) * 100
+                  )}%`
+                }}
               />
             </div>
             <p className="muted">
@@ -453,11 +682,16 @@ export default function App(): JSX.Element {
 
       {result && (
         <section className="card">
-          <h2>Result</h2>
+          <h2>
+            <span className="step">03</span> Result
+          </h2>
           <p className="muted">
             {String(result['modelLabel'])} · target {String(result['target'])}
             {rows
               ? ` · ${String(rows['train'])} train / ${String(rows['test'])} test`
+              : ''}
+            {droppedRequested.length > 0
+              ? ` · ${droppedRequested.length} excluded`
               : ''}
           </p>
 
@@ -493,7 +727,7 @@ export default function App(): JSX.Element {
                     <span
                       style={{
                         width: `${Math.round(
-                          Math.max(0, Math.min(1, Math.abs(entry.importance))) * 100
+                          (Math.abs(entry.importance) / maxImportance) * 100
                         )}%`
                       }}
                     />

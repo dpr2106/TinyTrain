@@ -155,6 +155,10 @@ export class EngineClient extends EventEmitter {
     return this.request('dataset.inspect', params)
   }
 
+  previewDataset(path: string, limit = 10): Promise<Json> {
+    return this.request('dataset.preview', { path, limit })
+  }
+
   train(options: TrainOptions): Promise<Json> {
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const params: Json = {
@@ -162,6 +166,9 @@ export class EngineClient extends EventEmitter {
       dataset: { path: options.datasetPath, target: options.target, task: options.task },
       model: options.model,
       split: { testSize: 0.2, seed: 42 }
+    }
+    if (options.dropColumns && options.dropColumns.length > 0) {
+      params['dropColumns'] = options.dropColumns
     }
     if (options.exportDir) {
       params['output'] = { dir: options.exportDir }

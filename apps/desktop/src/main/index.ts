@@ -3,16 +3,19 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 
 import type {
+  DatasetPreview,
   DatasetProfile,
   EngineErrorInfo,
   InspectResponse,
   PathChoice,
+  PreviewResponse,
   TrainOptions,
   TrainResponse
 } from '../shared/types'
 import { EngineClient, type EngineError } from './engine'
 
 let mainWindow: BrowserWindow | null = null
+let lastStatus: unknown = null
 const engine = new EngineClient()
 
 function createWindow(): void {
@@ -60,6 +63,14 @@ function normalizeOptions(value: unknown): TrainOptions | null {
     model: typeof input.model === 'string' && input.model ? input.model : 'logistic_regression',
     task
   }
+  if (Array.isArray(input.dropColumns)) {
+    const dropColumns = input.dropColumns.filter(
+      (column): column is string => typeof column === 'string' && column.length > 0
+    )
+    if (dropColumns.length > 0) {
+      options.dropColumns = dropColumns
+    }
+  }
   if (typeof input.exportDir === 'string' && input.exportDir) {
     options.exportDir = input.exportDir
   }
@@ -83,8 +94,12 @@ function describeError(error: unknown): EngineErrorInfo {
 
 app.whenReady().then(() => {
   engine.on('event', (event: unknown) => mainWindow?.webContents.send('engine:event', event))
-  engine.on('status', (status: unknown) => mainWindow?.webContents.send('engine:status', status))
+  engine.on('status', (status: unknown) => {
+    lastStatus = status
+    mainWindow?.webContents.send('engine:status', status)
+  })
 
+  ipcMain.handle('engine:status', () => lastStatus ?? { state: 'starting' })
   ipcMain.handle('engine:handshake', () => engine.handshake())
 
   ipcMain.handle('engine:train', async (_event, value: unknown): Promise<TrainResponse> => {
@@ -135,6 +150,30 @@ app.whenReady().then(() => {
       const target = typeof input.target === 'string' && input.target ? input.target : undefined
       const profile = (await engine.inspectDataset(input.path, target)) as unknown as DatasetProfile
       return { ok: true, profile }
+    } catch (error) {
+      return { ok: false, error: describeError(error) }
+    }
+  })
+
+  ipcMain.handle('dataset:preview', async (_event, value: unknown): Promise<PreviewResponse> => {
+    try {
+      const input =
+        value && typeof value === 'object'
+          ? (value as { path?: unknown; limit?: unknown })
+          : {}
+      if (typeof input.path !== 'string' || !input.path) {
+        return {
+          ok: false,
+          error: { message: 'A dataset path is required.', kind: 'request.invalid' }
+        }
+      }
+      const limit =
+        typeof input.limit === 'number' && Number.isFinite(input.limit) ? input.limit : 10
+      const preview = (await engine.previewDataset(
+        input.path,
+        limit
+      )) as unknown as DatasetPreview
+      return { ok: true, preview }
     } catch (error) {
       return { ok: false, error: describeError(error) }
     }

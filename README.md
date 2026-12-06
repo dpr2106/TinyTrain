@@ -23,17 +23,19 @@ Measured outcomes:
   rejected before training.
 - Training validates split size, target presence/type, class count, minimum rows, and remaining
   features; stratified splits fall back safely; `dropColumns` (CLI `--drop`) excludes features.
-- The desktop has a CSV picker plus sample loader, a column table, a target selector with detected
-  task hints, model/task selection, cancellation, and optional bundle export with report actions.
+- The desktop shows a live row preview with type dots and target highlighting, a feature-set panel
+  with per-column exclusion switches, a target selector with detected-task hints, model/task
+  selection, cancellation, and optional bundle export with report actions. Engine status is cached
+  so the UI never misses the startup handshake.
 - Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
   process-tree kill) and the UI reports cancellation as a notice.
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
   inspection, preview, training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known gaps carried forward: no UI for row preview or column exclusion yet (backend + CLI ready);
-contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not `packages/ui`); and
-the installer is unsigned with no clean-VM air-gap run.
+Known gaps carried forward: no column renaming/type overrides, cross-validation, or hyperparameter
+UI yet; contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not
+`packages/ui`); and the installer is unsigned with no clean-VM air-gap run.
 
 ## Repository layout
 

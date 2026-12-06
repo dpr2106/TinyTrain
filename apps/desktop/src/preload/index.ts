@@ -3,18 +3,22 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   InspectResponse,
   PathChoice,
+  PreviewResponse,
   TrainOptions,
   TrainResponse
 } from '../shared/types'
 
 const api = {
   handshake: (): Promise<unknown> => ipcRenderer.invoke('engine:handshake'),
+  getStatus: (): Promise<unknown> => ipcRenderer.invoke('engine:status'),
   train: (options: TrainOptions): Promise<TrainResponse> =>
     ipcRenderer.invoke('engine:train', options),
   cancel: (): Promise<unknown> => ipcRenderer.invoke('engine:cancel'),
   chooseCsv: (): Promise<PathChoice> => ipcRenderer.invoke('dataset:chooseFile'),
   inspectDataset: (options: { path: string; target?: string }): Promise<InspectResponse> =>
     ipcRenderer.invoke('dataset:inspect', options),
+  previewDataset: (options: { path: string; limit?: number }): Promise<PreviewResponse> =>
+    ipcRenderer.invoke('dataset:preview', options),
   sampleDatasetPath: (): Promise<string> => ipcRenderer.invoke('dataset:samplePath'),
   chooseDirectory: (): Promise<PathChoice> =>
     ipcRenderer.invoke('dialog:chooseDirectory'),

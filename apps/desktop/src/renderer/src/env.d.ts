@@ -3,6 +3,7 @@
 import type {
   InspectResponse,
   PathChoice,
+  PreviewResponse,
   TrainOptions,
   TrainResponse
 } from '../../shared/types'
@@ -13,10 +14,12 @@ declare global {
   interface Window {
     tinytrain: {
       handshake: () => Promise<unknown>
+      getStatus: () => Promise<unknown>
       train: (options: TrainOptions) => Promise<TrainResponse>
       cancel: () => Promise<unknown>
       chooseCsv: () => Promise<PathChoice>
       inspectDataset: (options: { path: string; target?: string }) => Promise<InspectResponse>
+      previewDataset: (options: { path: string; limit?: number }) => Promise<PreviewResponse>
       sampleDatasetPath: () => Promise<string>
       chooseDirectory: () => Promise<PathChoice>
       openPath: (path: string) => Promise<string>

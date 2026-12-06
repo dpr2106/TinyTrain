@@ -23,11 +23,20 @@ export interface DatasetProfile {
   parquetPath: string
 }
 
+export type PreviewCell = string | number | boolean | null
+
+export interface DatasetPreview {
+  columns: string[]
+  rows: Array<Record<string, PreviewCell>>
+  truncated: boolean
+}
+
 export interface TrainOptions {
   datasetPath: string
   target: string
   model: string
   task: Task
+  dropColumns?: string[]
   exportDir?: string
 }
 
@@ -43,6 +52,10 @@ export type TrainResponse =
 
 export type InspectResponse =
   | { ok: true; profile: DatasetProfile }
+  | { ok: false; error: EngineErrorInfo }
+
+export type PreviewResponse =
+  | { ok: true; preview: DatasetPreview }
   | { ok: false; error: EngineErrorInfo }
 
 export interface PathChoice {
