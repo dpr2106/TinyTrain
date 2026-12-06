@@ -27,6 +27,11 @@ Measured outcomes:
   with per-column exclusion switches, a target selector with detected-task hints, model/task
   selection, cancellation, and optional bundle export with report actions. Engine status is cached
   so the UI never misses the startup handshake.
+- The interface is fully animated with Framer Motion and Lucide icons: an aurora-lit hero with a
+  pulsing brand mark, staggered card entrances, a skeleton-to-table preview transition, spring
+  feature switches, count-up metrics, growing importance bars, and a spring-in result card. All
+  motion honors `prefers-reduced-motion`. Fonts (Space Grotesk, JetBrains Mono) are bundled via
+  Fontsource and load offline — no CDN calls at runtime.
 - Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
   process-tree kill) and the UI reports cancellation as a notice.
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
