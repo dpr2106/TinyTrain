@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import math
+from datetime import date, datetime
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 MAX_CLASSES = 20
@@ -96,4 +99,41 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
         "missingCells": int(frame.isna().sum().sum()),
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+    }
+
+
+def _json_value(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value) if math.isfinite(float(value)) else None
+    if isinstance(value, (int, float)):
+        return value if not isinstance(value, float) or math.isfinite(value) else None
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
+
+def preview_frame(frame: pd.DataFrame, limit: int = 10) -> dict[str, Any]:
+    capped = max(1, min(int(limit), 100))
+    head = frame.head(capped)
+    rows = [
+        {str(column): _json_value(row[column]) for column in frame.columns}
+        for _, row in head.iterrows()
+    ]
+    return {
+        "columns": [str(column) for column in frame.columns],
+        "rows": rows,
+        "truncated": int(len(frame)) > int(len(head)),
     }

@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
 
+from tinytrain_engine.errors import InvalidRequest
 from tinytrain_engine.training.train import train_from_frame
 
 
@@ -71,10 +72,10 @@ def test_training_is_deterministic() -> None:
 
 
 def test_unknown_model_rejected() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidRequest):
         train_from_frame(_classification_frame(), target="label", model_id="nope")
 
 
 def test_missing_target_rejected() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidRequest):
         train_from_frame(_classification_frame(), target="does-not-exist")

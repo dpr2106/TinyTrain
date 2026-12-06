@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
@@ -12,6 +13,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
 from ..data.schema import infer_task
+from ..errors import InsufficientData, InvalidRequest
 from ..evaluation.metrics import classification_metrics, regression_metrics
 from ..models.registry import resolve_model
 from ..preprocess.builders import build_preprocessor, split_feature_types
@@ -51,45 +53,81 @@ def train_from_frame(
     seed: int = DEFAULT_SEED,
     progress: ProgressCallback | None = None,
     export_dir: str | Path | None = None,
+    drop_columns: list[str] | None = None,
 ) -> dict[str, Any]:
     report = progress or _noop
     started = perf_counter()
 
+    if not 0 < test_size < 1:
+        raise InvalidRequest("testSize must be between 0 and 1")
     if target not in frame.columns:
-        raise ValueError(f"target column not found: {target}")
+        raise InvalidRequest(f"target column not found: {target}")
 
     report("validating", 0.05, f"target={target}")
     total_rows = int(len(frame))
     data = frame.dropna(subset=[target]).reset_index(drop=True)
     dropped = total_rows - int(len(data))
     if data.empty:
-        raise ValueError("no rows remain after dropping missing targets")
+        raise InsufficientData("no rows remain after dropping missing targets")
+    if len(data) < 2:
+        raise InsufficientData("dataset needs at least 2 rows with a target")
+
+    requested = [str(column) for column in (drop_columns or [])]
+    unknown = sorted(set(requested) - {str(column) for column in frame.columns})
+    if unknown:
+        raise InvalidRequest(f"unknown dropColumns: {unknown}")
+    if target in requested:
+        raise InvalidRequest("target cannot be in dropColumns")
 
     resolved_task = infer_task(data[target]) if task in {"", "auto"} else task
     if resolved_task not in {"classification", "regression"}:
-        raise ValueError(f"unsupported task: {resolved_task}")
+        raise InvalidRequest(f"unsupported task: {resolved_task}")
+    if resolved_task == "regression" and not pd.api.types.is_numeric_dtype(data[target]):
+        raise InvalidRequest("regression target must be numeric")
+    if resolved_task == "classification" and data[target].nunique() < 2:
+        raise InsufficientData("classification target needs at least 2 classes")
 
     spec = resolve_model(resolved_task, model_id)
 
-    features = data.drop(columns=[target])
+    features = data.drop(columns=[target, *requested])
     constants = [
         column for column in features.columns if features[column].nunique(dropna=True) <= 1
     ]
     if constants:
         features = features.drop(columns=constants)
+    if features.shape[1] == 0:
+        raise InsufficientData("no usable feature columns remain")
 
     y = data[target]
     if resolved_task == "classification":
         y = y.astype(str)
 
-    stratify = y if resolved_task == "classification" and y.nunique() > 1 else None
-    x_train, x_test, y_train, y_test = train_test_split(
-        features,
-        y,
-        test_size=test_size,
-        random_state=seed,
-        stratify=stratify,
-    )
+    stratify: pd.Series | None = None
+    if resolved_task == "classification":
+        counts = y.value_counts()
+        classes = int(len(counts))
+        n_test = math.ceil(len(y) * test_size)
+        if counts.min() >= 2 and n_test >= classes and len(y) - n_test >= classes:
+            stratify = y
+
+    try:
+        x_train, x_test, y_train, y_test = train_test_split(
+            features,
+            y,
+            test_size=test_size,
+            random_state=seed,
+            stratify=stratify,
+        )
+    except ValueError as exc:
+        if stratify is None:
+            raise InsufficientData(f"could not split dataset: {exc}") from exc
+        x_train, x_test, y_train, y_test = train_test_split(
+            features,
+            y,
+            test_size=test_size,
+            random_state=seed,
+            stratify=None,
+        )
 
     numeric, categorical = split_feature_types(x_train)
     pipeline = Pipeline(
@@ -140,7 +178,12 @@ def train_from_frame(
             "test": int(len(x_test)),
             "droppedMissingTarget": dropped,
         },
-        "features": {"numeric": numeric, "categorical": categorical, "droppedConstant": constants},
+        "features": {
+            "numeric": numeric,
+            "categorical": categorical,
+            "droppedConstant": constants,
+            "droppedRequested": requested,
+        },
         "metrics": metrics,
         "labels": labels,
         "featureImportance": importance,

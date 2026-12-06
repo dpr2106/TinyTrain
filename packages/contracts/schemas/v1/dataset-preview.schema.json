@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/dataset-preview.schema.json",
+  "title": "DatasetPreview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["columns", "rows", "truncated"],
+  "properties": {
+    "columns": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+      }
+    },
+    "truncated": { "type": "boolean" }
+  }
+}

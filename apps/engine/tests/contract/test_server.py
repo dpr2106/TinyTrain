@@ -168,6 +168,44 @@ def test_server_inspects_dataset(tmp_path: Path, engine: Engine) -> None:
 
 
 @pytest.mark.contract
+def test_server_previews_dataset(tmp_path: Path, engine: Engine) -> None:
+    csv_path = _write_dataset(tmp_path)
+    result = engine.wait_for(
+        engine.send("dataset.preview", {"path": str(csv_path), "limit": 3}),
+        time.time() + 60,
+    )
+
+    assert "result" in result
+    preview = result["result"]
+    _validator("dataset-preview").validate(preview)
+    assert preview["columns"] == ["x1", "region", "label"]
+    assert len(preview["rows"]) == 3
+    assert preview["truncated"] is True
+
+
+@pytest.mark.contract
+def test_server_reports_missing_dataset(tmp_path: Path, engine: Engine) -> None:
+    request = _request("job-missing", tmp_path / "does-not-exist.csv")
+    result = engine.wait_for(engine.send("training.start", request), time.time() + 60)
+
+    assert "error" in result
+    _validator("error").validate(result["error"])
+    assert result["error"]["data"]["kind"] == "dataset.not_found"
+
+
+@pytest.mark.contract
+def test_server_excludes_dropped_columns(tmp_path: Path, engine: Engine) -> None:
+    request = _request("job-drop", _write_dataset(tmp_path))
+    request["dropColumns"] = ["x1"]
+
+    result = engine.wait_for(engine.send("training.start", request), time.time() + 90)
+    assert "result" in result
+    _validator("training-result").validate(result["result"])
+    assert result["result"]["features"]["droppedRequested"] == ["x1"]
+    assert "x1" not in result["result"]["features"]["numeric"]
+
+
+@pytest.mark.contract
 def test_server_exports_bundle(tmp_path: Path, engine: Engine) -> None:
     bundle_dir = tmp_path / "bundle"
     request = _request("job-export", _write_dataset(tmp_path))

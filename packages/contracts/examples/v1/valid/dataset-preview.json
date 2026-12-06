@@ -1,0 +1,8 @@
+{
+  "columns": ["sepal length (cm)", "sepal width (cm)", "species"],
+  "rows": [
+    { "sepal length (cm)": 5.1, "sepal width (cm)": 3.5, "species": "setosa" },
+    { "sepal length (cm)": 4.9, "sepal width (cm)": 3.0, "species": "setosa" }
+  ],
+  "truncated": true
+}

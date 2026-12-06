@@ -15,6 +15,7 @@ VALID_EXAMPLES = {
     "training-result-regression.json": "training-result",
     "progress-event.json": "progress-event",
     "dataset-profile.json": "dataset-profile",
+    "dataset-preview.json": "dataset-preview",
     "error.json": "error",
 }
 

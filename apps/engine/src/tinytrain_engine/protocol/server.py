@@ -14,7 +14,8 @@ from typing import Any
 
 from .. import __protocol_version__, __version__
 from ..data.cache import load_dataset
-from ..data.schema import profile_frame
+from ..data.schema import preview_frame, profile_frame
+from ..errors import error_kind
 from ..models.registry import MODELS
 from .codec import read_message, write_message
 
@@ -63,12 +64,17 @@ def _handshake() -> dict[str, Any]:
     }
 
 
-def _kind_for(exc: Exception) -> str:
-    if isinstance(exc, FileNotFoundError):
-        return "dataset.not_found"
-    if isinstance(exc, (ValueError, KeyError, TypeError)):
-        return "request.invalid"
-    return "internal"
+def _code_for(kind: str) -> int:
+    if kind in {
+        "request.invalid",
+        "model.incompatible",
+        "dataset.not_found",
+        "dataset.empty",
+        "dataset.parse_error",
+        "training.insufficient_data",
+    }:
+        return INVALID_REQUEST
+    return INTERNAL_ERROR
 
 
 def _worker_command(job_file: Path, result_file: Path) -> list[str]:
@@ -182,7 +188,16 @@ class Job:
             code = proc.wait()
             if self.cancelled:
                 _error(self.request_id, CANCELLED, "training cancelled", "training.cancelled")
-            elif code != 0:
+                return
+
+            payload: dict[str, Any] | None = None
+            if result_file.exists():
+                try:
+                    payload = json.loads(result_file.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    payload = None
+
+            if payload is None:
                 tail = "".join(error_lines)[-2000:]
                 _error(
                     self.request_id,
@@ -190,9 +205,13 @@ class Job:
                     f"worker failed ({code}): {tail}",
                     "internal",
                 )
+            elif payload.get("ok"):
+                _result(self.request_id, payload.get("result"))
             else:
-                result = json.loads(result_file.read_text(encoding="utf-8"))
-                _result(self.request_id, result)
+                info = payload.get("error") or {}
+                kind = str(info.get("kind", "internal"))
+                message = str(info.get("message", "training failed"))
+                _error(self.request_id, _code_for(kind), message, kind)
         except Exception as exc:  # noqa: BLE001 - surfaced to the client as a typed error
             _error(self.request_id, INTERNAL_ERROR, str(exc), "internal")
         finally:
@@ -226,6 +245,7 @@ def _start_training(request_id: Any, params: dict[str, Any]) -> None:
         "split": params.get("split") or {},
         "cacheDir": params.get("cacheDir"),
         "exportDir": output.get("dir"),
+        "dropColumns": params.get("dropColumns") or [],
     }
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"tinytrain-{job_id}-"))
@@ -288,6 +308,9 @@ def main() -> int:
                 profile = profile_frame(frame, params.get("target"))
                 profile["parquetPath"] = str(parquet_path)
                 _result(request_id, profile)
+            elif method == "dataset.preview":
+                frame, _ = load_dataset(params["path"], cache_dir=params.get("cacheDir"))
+                _result(request_id, preview_frame(frame, int(params.get("limit", 10))))
             elif method == "training.start":
                 _start_training(request_id, params)
             elif method == "training.cancel":
@@ -300,7 +323,8 @@ def main() -> int:
                     "protocol.unknown_method",
                 )
         except Exception as exc:  # noqa: BLE001 - surfaced to the client as a typed error
-            _error(request_id, INTERNAL_ERROR, str(exc), _kind_for(exc))
+            kind = error_kind(exc)
+            _error(request_id, _code_for(kind), str(exc), kind)
 
     _stop_all_jobs()
     return 0

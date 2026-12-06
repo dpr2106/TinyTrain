@@ -18,6 +18,11 @@
       }
     },
     "model": { "type": "string", "minLength": 1 },
+    "dropColumns": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
     "cacheDir": { "type": "string", "minLength": 1 },
     "output": {
       "type": "object",

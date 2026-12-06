@@ -6,27 +6,34 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M3 — CSV import & dataset profiling: complete (2026-12-05).** Bring any CSV: TinyTrain profiles
-it, suggests a target, shows per-column type/missing/unique stats, and trains on the chosen target
-— no longer limited to the bundled Iris sample.
+**M3 — CSV import, dataset profiling & backend hardening: complete (2026-12-06).** Bring any CSV:
+TinyTrain profiles it, suggests a target, shows per-column type/missing/unique stats, previews rows,
+and trains on the chosen target with optional feature-column exclusion.
 
 Measured outcomes:
 
-- 28 engine tests pass (unit, schema, golden/determinism, export, JSON-Schema + live-pipe
+- 42 engine tests pass (unit, schema, golden/determinism, export, JSON-Schema + live-pipe
   contract); Ruff and `tsc` are clean.
 - `dataset.inspect` returns row/column counts, per-column dtype/missing/unique/inferred task, a
-  suggested target, missing-cell totals, and the Zstd Parquet cache path.
+  suggested target, missing-cell totals, and the Zstd Parquet cache path; `dataset.preview` returns
+  JSON-safe rows (NaN and NumPy scalars normalized).
+- Typed error kinds (`dataset.not_found`, `dataset.parse_error`, `request.invalid`,
+  `model.incompatible`, `training.insufficient_data`, `training.cancelled`) flow from the worker to
+  the client through an atomic result envelope; duplicate/blank CSV headers and parse failures are
+  rejected before training.
+- Training validates split size, target presence/type, class count, minimum rows, and remaining
+  features; stratified splits fall back safely; `dropColumns` (CLI `--drop`) excludes features.
 - The desktop has a CSV picker plus sample loader, a column table, a target selector with detected
   task hints, model/task selection, cancellation, and optional bundle export with report actions.
 - Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
   process-tree kill) and the UI reports cancellation as a notice.
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
-  inspection, training, export, and cancellation.
+  inspection, preview, training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known gaps carried forward: no row preview/sampling or column-exclusion UI yet; contracts are
-hand-written (no codegen); UI still lives in `apps/desktop` (not `packages/ui`); and the installer
-is unsigned with no clean-VM air-gap run.
+Known gaps carried forward: no UI for row preview or column exclusion yet (backend + CLI ready);
+contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not `packages/ui`); and
+the installer is unsigned with no clean-VM air-gap run.
 
 ## Repository layout
 
@@ -52,10 +59,14 @@ pnpm install
 uv run --project apps/engine python -m tinytrain_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression
 
-# Train and export a portable bundle + HTML report
+# Profile or preview a dataset
+uv run --project apps/engine python -m tinytrain_engine inspect --csv fixtures/datasets/iris.csv
+uv run --project apps/engine python -m tinytrain_engine preview --csv fixtures/datasets/iris.csv --limit 5
+
+# Train and export a portable bundle + HTML report (optionally drop feature columns)
 uv run --project apps/engine python -m tinytrain_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
-  --output artifacts/models/iris
+  --drop "sepal width (cm)" --output artifacts/models/iris
 
 # Tests / lint / types
 uv run --project apps/engine pytest

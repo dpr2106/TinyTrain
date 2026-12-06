@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from ..errors import DatasetNotFound
 from .csv_loader import load_csv
 
 CACHE_ENV = "TINYTRAIN_CACHE_DIR"
@@ -44,7 +45,7 @@ def load_dataset(
     """Return the dataset frame and the Parquet path backing it."""
     csv_path = Path(path)
     if not csv_path.exists():
-        raise FileNotFoundError(f"CSV not found: {csv_path}")
+        raise DatasetNotFound(f"CSV not found: {csv_path}")
 
     directory = Path(cache_dir) if cache_dir is not None else default_cache_dir()
     directory.mkdir(parents=True, exist_ok=True)

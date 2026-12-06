@@ -19,6 +19,8 @@ from sklearn.ensemble import (
 )
 from sklearn.linear_model import LogisticRegression, Ridge
 
+from ..errors import IncompatibleModel, InvalidRequest
+
 Task = str
 
 
@@ -95,7 +97,7 @@ def resolve_model(task: Task, model_id: str) -> ModelSpec:
         return MODELS[chosen]
     spec = MODELS.get(model_id)
     if spec is None:
-        raise ValueError(f"unknown model: {model_id}")
+        raise InvalidRequest(f"unknown model: {model_id}")
     if spec.task != task:
-        raise ValueError(f"model {model_id} does not support task {task}")
+        raise IncompatibleModel(f"model {model_id} does not support task {task}")
     return spec

@@ -51,7 +51,8 @@
       "properties": {
         "numeric": { "type": "array", "items": { "type": "string" } },
         "categorical": { "type": "array", "items": { "type": "string" } },
-        "droppedConstant": { "type": "array", "items": { "type": "string" } }
+        "droppedConstant": { "type": "array", "items": { "type": "string" } },
+        "droppedRequested": { "type": "array", "items": { "type": "string" } }
       }
     },
     "metrics": { "type": "object" },

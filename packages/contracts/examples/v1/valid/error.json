@@ -1,5 +1,8 @@
 {
-  "kind": "request.invalid",
+  "code": -32600,
   "message": "model logistic_regression does not support task regression",
-  "retriable": false
+  "data": {
+    "kind": "model.incompatible",
+    "retriable": false
+  }
 }
