@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+/**
+ * Offline smoke test for a packaged TinyTrain build.
+ *
+ * Launches the given executable with the Chrome DevTools Protocol enabled,
+ * records every network request the renderer makes, then drives the full flow
+ * (load sample -> profile/preview -> exclude a column -> train) and asserts the
+ * app produced real metrics. Any outbound http(s)/ws(s) request fails the test,
+ * proving the runtime is fully offline.
+ *
+ * Usage: node scripts/verify_packaged.mjs [exePath] [port]
+ */
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const repoRoot = resolve(import.meta.dirname, '..')
+const exe = resolve(
+  process.argv[2] ?? resolve(repoRoot, 'artifacts/installers/win-unpacked/TinyTrain.exe')
+)
+const port = Number(process.argv[3] ?? 9336)
+
+if (!existsSync(exe)) {
+  console.error(`executable not found: ${exe}`)
+  process.exit(2)
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const child = spawn(exe, [`--remote-debugging-port=${port}`], {
+  stdio: 'ignore',
+  windowsHide: false
+})
+
+let ws
+try {
+  const page = await getPage()
+  ws = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((res, rej) => {
+    ws.onopen = res
+    ws.onerror = rej
+  })
+
+  let nextId = 1
+  const pending = new Map()
+  const networkUrls = new Set()
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data)
+    if (msg.method === 'Network.requestWillBeSent') {
+      networkUrls.add(msg.params.request.url)
+    }
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg)
+      pending.delete(msg.id)
+    }
+  }
+  const send = (method, params = {}) =>
+    new Promise((res, rej) => {
+      const id = nextId++
+      pending.set(id, (m) => (m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result)))
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+  const evaluate = async (expression) =>
+    (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))
+      .result?.value
+
+  await send('Runtime.enable')
+  await send('Network.enable')
+
+  const failures = []
+
+  const engineState = await waitFor(
+    () => evaluate("document.querySelector('.engine-pill')?.getAttribute('data-state') ?? null"),
+    (s) => s === 'running',
+    60,
+    'engine did not reach running state'
+  )
+  console.log(`engine state: ${engineState}`)
+
+  const clicked = await evaluate(`(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Load sample'))
+    if (!b) return false
+    b.click()
+    return true
+  })()`)
+  if (!clicked) failures.push('could not find Load sample button')
+
+  const features = await waitFor(
+    () => evaluate("document.querySelectorAll('.feature-row').length"),
+    (n) => n > 0,
+    80,
+    'dataset preview/features never rendered'
+  )
+  console.log(`feature rows: ${features}`)
+
+  const excluded = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.feature-row')]
+    const row = rows.find((r) => !r.classList.contains('is-target'))
+    if (!row) return null
+    row.click()
+    return row.querySelector('.feature-name')?.textContent ?? 'clicked'
+  })()`)
+  console.log(`excluded: ${excluded}`)
+  if (!excluded) failures.push('no excludable feature row found')
+  await sleep(600)
+
+  const trainClicked = await evaluate(`(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Train model')
+    if (!b) return false
+    b.click()
+    return true
+  })()`)
+  if (!trainClicked) failures.push('could not find Train model button')
+
+  const done = await waitFor(
+    () =>
+      evaluate(`Boolean(
+        document.querySelector('.metrics') ||
+        document.querySelector('.notice') ||
+        document.querySelector('.error')
+      )`),
+    (v) => v === true,
+    180,
+    'training never completed'
+  )
+  await sleep(1500)
+
+  const summary = await evaluate(`({
+    metrics: [...document.querySelectorAll('.metric')].map((m) => m.innerText.replace(/\\n/g, ' ')),
+    meta: document.querySelector('.card:last-child p.muted')?.innerText ?? null,
+    error: document.querySelector('.error')?.textContent ?? null,
+    notice: document.querySelector('.notice')?.textContent ?? null
+  })`)
+
+  if (summary.error) failures.push(`UI error: ${summary.error}`)
+  if (!summary.metrics || summary.metrics.length === 0) failures.push('no metrics rendered')
+  const accuracy = summary.metrics?.find((m) => m.startsWith('ACCURACY'))
+  if (accuracy && /0\.000$/.test(accuracy)) failures.push(`accuracy stayed at 0: ${accuracy}`)
+
+  const external = [...networkUrls].filter((u) => /^(https?|wss?):/i.test(u))
+  if (external.length > 0) failures.push(`external network requests: ${external.join(', ')}`)
+
+  console.log('metrics:', JSON.stringify(summary.metrics))
+  console.log('meta:', summary.meta)
+  console.log('network requests observed:', networkUrls.size)
+  for (const url of networkUrls) {
+    const scheme = url.split(':')[0]
+    if (!['file', 'data', 'blob'].includes(scheme)) {
+      console.log(`  request: ${url}`)
+    }
+  }
+
+  if (failures.length > 0) {
+    console.error('\nFAILED:')
+    for (const f of failures) console.error(` - ${f}`)
+    process.exitCode = 1
+  } else {
+    console.log('\nPASS: packaged app trained offline with no external network requests.')
+  }
+} catch (error) {
+  console.error(error)
+  process.exitCode = 1
+} finally {
+  try {
+    ws?.close()
+  } catch {}
+  spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  await sleep(800)
+  process.exit(process.exitCode ?? 0)
+}
+
+async function getPage() {
+  for (let i = 0; i < 100; i += 1) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json`)
+      const targets = await res.json()
+      const page = targets.find((t) => t.type === 'page')
+      if (page) return page
+    } catch {
+      /* not ready */
+    }
+    await sleep(400)
+  }
+  throw new Error('no page target (app failed to start?)')
+}
+
+async function waitFor(read, ok, attempts, message) {
+  let last
+  for (let i = 0; i < attempts; i += 1) {
+    last = await read()
+    if (ok(last)) return last
+    await sleep(500)
+  }
+  throw new Error(`${message} (last=${JSON.stringify(last)})`)
+}

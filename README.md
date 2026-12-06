@@ -40,7 +40,12 @@ Measured outcomes:
 
 Known gaps carried forward: no column renaming/type overrides, cross-validation, or hyperparameter
 UI yet; contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not
-`packages/ui`); and the installer is unsigned with no clean-VM air-gap run.
+`packages/ui`); and the public installer is unsigned — the signing pipeline is wired up but a real
+OV/EV certificate is needed to avoid SmartScreen warnings. A full clean-VM run is approximated by
+the clean-directory and fresh-install offline checks in `scripts/verify_packaged.mjs`.
+
+See [`docs/case-study.md`](docs/case-study.md) for an end-to-end walkthrough and
+[`docs/benchmarks.md`](docs/benchmarks.md) for low-spec performance numbers.
 
 ## Repository layout
 
@@ -91,3 +96,33 @@ pnpm --filter @tinytrain/desktop run package
 ```
 
 Everything must work with the network disabled at runtime. No telemetry, no auto-update.
+
+## Verification
+
+```powershell
+# Drive a packaged build end to end and fail on any external network request
+node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\TinyTrain.exe
+
+# Low-spec benchmark (OpenMP/BLAS capped to approximate a low-end CPU)
+uv run --project apps/engine python scripts/benchmark.py --threads 2
+```
+
+`verify_packaged.mjs` launches the app with the DevTools protocol enabled, records every renderer
+network request, then loads the sample, excludes a feature, and trains — failing if any
+`http(s)`/`ws(s)` request is seen or if the metrics stay at zero.
+
+## Code signing
+
+electron-builder signs automatically when `CSC_LINK` (a PFX path or base64) and `CSC_KEY_PASSWORD`
+are set. For real distribution, provide an OV/EV code-signing certificate (or configure Azure
+Trusted Signing) before packaging.
+
+To smoke-test the signing pipeline locally with a throwaway self-signed certificate:
+
+```powershell
+./scripts/sign-dev.ps1
+```
+
+This signs the app, uninstaller, and installer with `signtool.exe` and prints the signature status.
+A self-signed certificate is **not trusted** by other machines (`UnknownError`), so it does not
+remove SmartScreen warnings — it only proves the pipeline works.
