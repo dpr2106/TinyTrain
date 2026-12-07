@@ -31,6 +31,8 @@ class ModelSpec:
     label: str
     scale: bool
     factory: Callable[[int], Any]
+    tuning_space: dict[str, list[Any]] | None = None
+    supports_class_weight: bool = False
 
 
 MODELS: dict[str, ModelSpec] = {
@@ -40,6 +42,8 @@ MODELS: dict[str, ModelSpec] = {
         label="Logistic Regression",
         scale=True,
         factory=lambda seed: LogisticRegression(max_iter=1000, random_state=seed),
+        tuning_space={"model__C": [0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 100.0]},
+        supports_class_weight=True,
     ),
     "random_forest_classifier": ModelSpec(
         id="random_forest_classifier",
@@ -49,6 +53,13 @@ MODELS: dict[str, ModelSpec] = {
         factory=lambda seed: RandomForestClassifier(
             n_estimators=200, n_jobs=1, random_state=seed
         ),
+        tuning_space={
+            "model__n_estimators": [100, 200, 400],
+            "model__max_depth": [None, 8, 16, 32],
+            "model__min_samples_leaf": [1, 2, 4],
+            "model__max_features": [None, "sqrt", "log2"],
+        },
+        supports_class_weight=True,
     ),
     "hist_gradient_boosting_classifier": ModelSpec(
         id="hist_gradient_boosting_classifier",
@@ -56,6 +67,13 @@ MODELS: dict[str, ModelSpec] = {
         label="Histogram Gradient Boosting (classification)",
         scale=False,
         factory=lambda seed: HistGradientBoostingClassifier(random_state=seed),
+        tuning_space={
+            "model__learning_rate": [0.03, 0.06, 0.1, 0.2],
+            "model__max_iter": [100, 200, 400],
+            "model__max_leaf_nodes": [15, 31, 63],
+            "model__l2_regularization": [0.0, 0.1, 1.0],
+        },
+        supports_class_weight=True,
     ),
     "ridge_regression": ModelSpec(
         id="ridge_regression",
@@ -63,6 +81,7 @@ MODELS: dict[str, ModelSpec] = {
         label="Ridge Regression",
         scale=True,
         factory=lambda seed: Ridge(random_state=seed),
+        tuning_space={"model__alpha": [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]},
     ),
     "random_forest_regressor": ModelSpec(
         id="random_forest_regressor",
@@ -72,6 +91,12 @@ MODELS: dict[str, ModelSpec] = {
         factory=lambda seed: RandomForestRegressor(
             n_estimators=200, n_jobs=1, random_state=seed
         ),
+        tuning_space={
+            "model__n_estimators": [100, 200, 400],
+            "model__max_depth": [None, 8, 16, 32],
+            "model__min_samples_leaf": [1, 2, 4],
+            "model__max_features": [None, "sqrt", 1.0],
+        },
     ),
     "hist_gradient_boosting_regressor": ModelSpec(
         id="hist_gradient_boosting_regressor",
@@ -79,6 +104,12 @@ MODELS: dict[str, ModelSpec] = {
         label="Histogram Gradient Boosting (regression)",
         scale=False,
         factory=lambda seed: HistGradientBoostingRegressor(random_state=seed),
+        tuning_space={
+            "model__learning_rate": [0.03, 0.06, 0.1, 0.2],
+            "model__max_iter": [100, 200, 400],
+            "model__max_leaf_nodes": [15, 31, 63],
+            "model__l2_regularization": [0.0, 0.1, 1.0],
+        },
     ),
 }
 

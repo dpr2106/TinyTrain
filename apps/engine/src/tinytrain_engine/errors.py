@@ -46,6 +46,10 @@ class InsufficientData(TrainingError):
     kind = "training.insufficient_data"
 
 
+class TrainingTimeout(TrainingError):
+    kind = "training.timeout"
+
+
 def error_kind(exc: BaseException) -> str:
     """Best-effort mapping from an exception to a stable error kind."""
     if isinstance(exc, EngineError):

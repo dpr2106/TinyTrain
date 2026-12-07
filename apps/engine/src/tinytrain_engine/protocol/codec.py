@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 _WRITE_LOCK = threading.Lock()
 
@@ -17,7 +17,7 @@ def read_message(stream: TextIO = sys.stdin) -> dict[str, Any] | None:
     stripped = line.strip()
     if not stripped:
         return {}
-    return json.loads(stripped)
+    return cast(dict[str, Any], json.loads(stripped))
 
 
 def write_message(message: dict[str, Any], stream: TextIO = sys.stdout) -> None:

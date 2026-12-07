@@ -37,6 +37,17 @@ input_path = sys.argv[1]
 output_path = sys.argv[2] if len(sys.argv) > 2 else str(bundle / "predictions.csv")
 
 frame = pd.read_csv(input_path)
+overrides = artifact.get("columnSummary") or {}
+renamed = overrides.get("renamed") or {}
+if renamed:
+    frame = frame.rename(columns=renamed)
+typed = overrides.get("typed") or {}
+for column, kind in typed.items():
+    if column in frame.columns and kind == "numeric":
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    elif column in frame.columns and kind == "categorical":
+        frame[column] = frame[column].astype(str)
+
 missing = [c for c in artifact["featureColumns"] if c not in frame.columns]
 if missing:
     raise SystemExit(f"missing required columns: {missing}")
@@ -45,6 +56,13 @@ predictions = pipeline.predict(frame[artifact["featureColumns"]])
 out = pd.DataFrame({"prediction": predictions})
 if artifact.get("task") == "classification":
     out["prediction"] = out["prediction"].astype(str)
+    if hasattr(pipeline, "predict_proba"):
+        probabilities = pipeline.predict_proba(frame[artifact["featureColumns"]])
+        classes = [str(label) for label in getattr(pipeline, "classes_", [])]
+        labels = classes or [str(label) for label in (artifact.get("labels") or [])]
+        if len(labels) == probabilities.shape[1]:
+            for position, label in enumerate(labels):
+                out[f"probability_{label}"] = probabilities[:, position]
 out.to_csv(output_path, index=False)
 print(f"wrote {len(out)} predictions to {output_path}")
 '''
@@ -121,10 +139,21 @@ def write_bundle(
     feature_columns: list[str],
     export_dir: str | Path,
     seed: int,
+    column_overrides: dict[str, Any] | None = None,
+    column_summary: dict[str, Any] | None = None,
+    class_weight: str = "none",
+    calibration: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     bundle_dir = Path(export_dir)
     bundle_dir.mkdir(parents=True, exist_ok=True)
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
+
+    pipeline_classes = [str(label) for label in getattr(pipeline, "classes_", [])]
+    bundle_labels = (
+        pipeline_classes
+        if result.get("task") == "classification" and pipeline_classes
+        else result.get("labels")
+    )
 
     model_path = bundle_dir / "pipeline.joblib"
     joblib.dump(
@@ -134,6 +163,11 @@ def write_bundle(
             "featureColumns": feature_columns,
             "target": result.get("target"),
             "task": result.get("task"),
+            "labels": bundle_labels,
+            "columnOverrides": column_overrides or {},
+            "columnSummary": column_summary or {},
+            "classWeight": class_weight,
+            "calibration": calibration,
         },
         model_path,
         compress=3,
@@ -154,9 +188,13 @@ def write_bundle(
         "rows": result.get("rows"),
         "features": result.get("features"),
         "featureColumns": feature_columns,
-        "labels": result.get("labels"),
+        "labels": bundle_labels,
         "metrics": result.get("metrics"),
         "importances": result.get("featureImportance"),
+        "columnOverrides": column_overrides or {},
+        "columnSummary": column_summary or {},
+        "classWeight": class_weight,
+        "calibration": calibration,
         "environment": {
             "python": platform.python_version(),
             "scikit-learn": _version("scikit-learn"),

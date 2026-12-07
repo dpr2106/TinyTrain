@@ -74,6 +74,9 @@ def test_export_bundle_and_predict(tmp_path: Path) -> None:
     written = pd.read_csv(output_csv)
     assert len(written) == len(frame)
     assert "prediction" in written.columns
+    for label in manifest["labels"]:
+        assert f"probability_{label}" in written.columns
+    assert manifest["labels"] == [str(label) for label in pipeline.classes_]
 
     report = Path(artifacts["reportPath"]).read_text(encoding="utf-8")
     assert "TinyTrain" in report

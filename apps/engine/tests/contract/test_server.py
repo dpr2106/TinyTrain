@@ -47,6 +47,7 @@ class Engine:
     def __init__(self, cache_dir: Path) -> None:
         env = os.environ.copy()
         env["TINYTRAIN_CACHE_DIR"] = str(cache_dir)
+        env["TINYTRAIN_DATA_DIR"] = str(cache_dir.parent / "data")
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "tinytrain_engine", "serve"],
             stdin=subprocess.PIPE,
@@ -206,6 +207,86 @@ def test_server_excludes_dropped_columns(tmp_path: Path, engine: Engine) -> None
 
 
 @pytest.mark.contract
+def test_server_cross_validates_and_tunes(tmp_path: Path, engine: Engine) -> None:
+    request = _request("job-cv", _write_dataset(tmp_path))
+    request["crossValidation"] = {"folds": 2}
+    request["tuning"] = {"enabled": True, "iterations": 2, "folds": 2}
+
+    result = engine.wait_for(engine.send("training.start", request), time.time() + 90)
+    assert "result" in result
+    payload = result["result"]
+    _validator("training-result").validate(payload)
+    assert payload["crossValidation"]["folds"] == 2
+    assert payload["tuning"]["iterations"] == 2
+    assert "model__C" in payload["tuning"]["bestParams"]
+
+    history = engine.wait_for(engine.send("history.list", {"limit": 5}), time.time() + 30)
+    assert "result" in history
+    runs = history["result"]["runs"]
+    assert runs and runs[0]["jobId"] == "job-cv"
+    assert runs[0]["crossValidation"]["folds"] == 2
+    assert history["result"]["total"] == 1
+
+    filtered = engine.wait_for(
+        engine.send("history.list", {"task": "classification", "limit": 5}),
+        time.time() + 30,
+    )
+    assert "result" in filtered and filtered["result"]["total"] == 1
+
+    export_path = tmp_path / "history.json"
+    exported = engine.wait_for(
+        engine.send("history.export", {"path": str(export_path), "format": "json"}),
+        time.time() + 30,
+    )
+    assert "result" in exported
+    assert export_path.exists()
+    assert exported["result"]["count"] == 1
+
+    deleted = engine.wait_for(
+        engine.send("history.delete", {"jobId": "job-cv"}), time.time() + 30
+    )
+    assert "result" in deleted and deleted["result"]["deleted"] == 1
+
+
+@pytest.mark.contract
+def test_server_predicts_with_bundle(tmp_path: Path, engine: Engine) -> None:
+    csv_path = _write_dataset(tmp_path)
+    bundle_dir = tmp_path / "bundle"
+    request = _request("job-train-predict", csv_path)
+    request["output"] = {"dir": str(bundle_dir)}
+    trained = engine.wait_for(engine.send("training.start", request), time.time() + 90)
+    assert "result" in trained
+
+    output_path = tmp_path / "predictions.csv"
+    prediction_request = {
+        "jobId": "job-predict",
+        "artifactPath": str(bundle_dir),
+        "dataset": {"path": str(csv_path)},
+        "output": {"path": str(output_path)},
+        "previewLimit": 3,
+    }
+    messages: list[dict[str, Any]] = []
+    predicted = engine.wait_for(
+        engine.send("prediction.start", prediction_request),
+        time.time() + 90,
+        messages=messages,
+    )
+    progress = [m for m in messages if m.get("method") == "prediction.progress"]
+    assert progress
+    for message in progress:
+        _validator("progress-event").validate(message["params"])
+
+    assert "result" in predicted
+    payload = predicted["result"]
+    _validator("prediction-result").validate(payload)
+    assert payload["rows"] == 40
+    assert payload["featureColumns"] == ["x1", "region"]
+    assert len(payload["preview"]) == 3
+    assert output_path.exists()
+    assert len(pd.read_csv(output_path)) == 40
+
+
+@pytest.mark.contract
 def test_server_exports_bundle(tmp_path: Path, engine: Engine) -> None:
     bundle_dir = tmp_path / "bundle"
     request = _request("job-export", _write_dataset(tmp_path))
@@ -254,3 +335,72 @@ def test_server_cancel(tmp_path: Path, engine: Engine) -> None:
     assert cancelled_error["data"]["kind"] == "training.cancelled"
     assert cancel_result is not None
     assert cancel_result["cancelled"] is True
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "bad_job_id",
+    ["", "../escape", "dir/sub", r"dir\sub", "has space"],
+)
+def test_server_rejects_invalid_job_id(
+    tmp_path: Path, engine: Engine, bad_job_id: str
+) -> None:
+    request = _request(bad_job_id, _write_dataset(tmp_path))
+    result = engine.wait_for(engine.send("training.start", request), time.time() + 30)
+    assert "error" in result
+    _validator("error").validate(result["error"])
+    assert result["error"]["data"]["kind"] == "request.invalid"
+
+
+@pytest.mark.contract
+def test_server_rejects_invalid_request_shapes(tmp_path: Path, engine: Engine) -> None:
+    bad_params_id = engine.send("history.list", ["not", "an", "object"])  # type: ignore[arg-type]
+    bad_params = engine.wait_for(bad_params_id, time.time() + 30)
+    assert bad_params["error"]["data"]["kind"] == "request.invalid"
+
+    bad_split = _request("job-bad-split", _write_dataset(tmp_path))
+    bad_split["split"] = "fast"
+    split_res = engine.wait_for(engine.send("training.start", bad_split), time.time() + 30)
+    assert split_res["error"]["data"]["kind"] == "request.invalid"
+
+    bad_timeout = _request("job-bad-timeout", _write_dataset(tmp_path))
+    bad_timeout["options"] = {"maxSeconds": 0}
+    timeout_res = engine.wait_for(engine.send("training.start", bad_timeout), time.time() + 30)
+    assert timeout_res["error"]["data"]["kind"] == "request.invalid"
+
+
+def test_job_enforces_max_seconds_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tinytrain_engine.protocol import server
+
+    captured: list[dict[str, Any]] = []
+    monkeypatch.setattr(server, "_error", lambda req_id, code, msg, kind: captured.append({
+        "id": req_id, "code": code, "message": msg, "kind": kind
+    }))
+    monkeypatch.setattr(
+        server,
+        "_worker_command",
+        lambda _job, _res: [sys.executable, "-c", "import time; time.sleep(10)"],
+    )
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    job = server.Job(
+        "job-timeout",
+        99,
+        {"kind": "train"},
+        work_dir,
+        kind="train",
+        max_seconds=1,
+    )
+    job.start()
+    job.thread.join(timeout=10)
+
+    assert not job.thread.is_alive()
+    assert captured == [
+        {
+            "id": 99,
+            "code": server.TIMEOUT,
+            "message": "training timed out after 1s",
+            "kind": "training.timeout",
+        }
+    ]

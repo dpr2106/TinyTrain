@@ -77,7 +77,7 @@ try {
   console.log(`engine state: ${engineState}`)
 
   const clicked = await evaluate(`(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Load sample'))
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Iris'))
     if (!b) return false
     b.click()
     return true
@@ -124,21 +124,40 @@ try {
   )
   await sleep(1500)
 
-  const summary = await evaluate(`({
-    metrics: [...document.querySelectorAll('.metric')].map((m) => m.innerText.replace(/\\n/g, ' ')),
-    meta: document.querySelector('.card:last-child p.muted')?.innerText ?? null,
-    error: document.querySelector('.error')?.textContent ?? null,
-    notice: document.querySelector('.notice')?.textContent ?? null
-  })`)
+  const summary = await evaluate(`(() => {
+    const card = document.querySelector('.result-card')
+    let metrics = null
+    try {
+      const raw = card?.getAttribute('data-metrics')
+      metrics = raw ? JSON.parse(raw) : null
+    } catch {
+      metrics = null
+    }
+    return {
+      task: card?.getAttribute('data-task') ?? null,
+      model: card?.getAttribute('data-model') ?? null,
+      metrics,
+      meta: document.querySelector('.result-card p.result-meta')?.innerText ?? null,
+      error: document.querySelector('.error')?.textContent ?? null,
+      notice: document.querySelector('.notice')?.textContent ?? null
+    }
+  })()`)
 
   if (summary.error) failures.push(`UI error: ${summary.error}`)
-  if (!summary.metrics || summary.metrics.length === 0) failures.push('no metrics rendered')
-  const accuracy = summary.metrics?.find((m) => m.startsWith('ACCURACY'))
-  if (accuracy && /0\.000$/.test(accuracy)) failures.push(`accuracy stayed at 0: ${accuracy}`)
+  if (!summary.metrics) {
+    failures.push('no metrics rendered')
+  } else {
+    const primary =
+      summary.task === 'regression' ? summary.metrics.r2 : summary.metrics.accuracy
+    if (typeof primary !== 'number' || !(primary > 0)) {
+      failures.push(`primary metric not positive: ${primary}`)
+    }
+  }
 
   const external = [...networkUrls].filter((u) => /^(https?|wss?):/i.test(u))
   if (external.length > 0) failures.push(`external network requests: ${external.join(', ')}`)
 
+  console.log('task:', summary.task, '| model:', summary.model)
   console.log('metrics:', JSON.stringify(summary.metrics))
   console.log('meta:', summary.meta)
   console.log('network requests observed:', networkUrls.size)

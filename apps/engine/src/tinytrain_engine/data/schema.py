@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 MAX_CLASSES = 20
 
@@ -67,6 +69,33 @@ def suggest_target(frame: pd.DataFrame) -> str | None:
     return str(frame.columns[-1])
 
 
+def _suggest_from_columns(columns: list[dict[str, Any]]) -> str | None:
+    if not columns:
+        return None
+    lookup = {entry["name"].strip().lower(): entry["name"] for entry in columns}
+    for name in _TARGET_NAMES:
+        if name in lookup:
+            return str(lookup[name])
+
+    categorical: list[str] = []
+    numeric: list[str] = []
+    for entry in columns:
+        unique = int(entry["unique"])
+        if unique < 2 or unique > MAX_CLASSES:
+            continue
+        name = str(entry["name"])
+        if entry["numeric"]:
+            numeric.append(name)
+        else:
+            categorical.append(name)
+
+    if categorical:
+        return categorical[-1]
+    if numeric:
+        return numeric[-1]
+    return str(columns[-1]["name"])
+
+
 def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, Any]:
     columns: list[dict[str, Any]] = []
     for name in frame.columns:
@@ -100,6 +129,66 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
     }
+
+
+def profile_parquet(parquet_path: str | Path, target: str | None = None) -> dict[str, Any]:
+    """Profile a cached Parquet file one column at a time to bound memory."""
+    path = Path(parquet_path)
+    metadata = pq.ParquetFile(path)
+    names = [str(name) for name in metadata.schema_arrow.names]
+
+    columns: list[dict[str, Any]] = []
+    for name in names:
+        series = pd.read_parquet(path, columns=[name])[name]
+        columns.append(
+            {
+                "name": name,
+                "dtype": str(series.dtype),
+                "numeric": _is_numeric(series),
+                "missing": int(series.isna().sum()),
+                "unique": int(series.nunique(dropna=True)),
+                "inferredTask": _task_for(series),
+            }
+        )
+
+    suggested = _suggest_from_columns(columns)
+    lookup = {str(entry["name"]): entry for entry in columns}
+    inferred: dict[str, str] = {}
+    for candidate in (target, suggested):
+        if candidate and candidate in lookup and candidate not in inferred:
+            task = lookup[candidate]["inferredTask"]
+            if task is not None:
+                inferred[candidate] = str(task)
+
+    return {
+        "rows": int(metadata.metadata.num_rows),
+        "columnCount": len(columns),
+        "columns": columns,
+        "suggestedTarget": suggested,
+        "inferredTaskByTarget": inferred,
+        "missingCells": sum(int(entry["missing"]) for entry in columns),
+        "numericColumns": sum(1 for entry in columns if entry["numeric"]),
+        "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+    }
+
+
+def preview_parquet(parquet_path: str | Path, limit: int = 10) -> dict[str, Any]:
+    """Preview the first rows of a cached Parquet file without loading it all."""
+    path = Path(parquet_path)
+    capped = max(1, min(int(limit), 100))
+    metadata = pq.ParquetFile(path)
+    try:
+        batch = next(metadata.iter_batches(batch_size=capped))
+        frame = batch.to_pandas()
+    except StopIteration:
+        return {
+            "columns": [str(name) for name in metadata.schema_arrow.names],
+            "rows": [],
+            "truncated": False,
+        }
+    preview = preview_frame(frame, capped)
+    preview["truncated"] = int(metadata.metadata.num_rows) > int(len(frame))
+    return preview
 
 
 def _json_value(value: Any) -> Any:

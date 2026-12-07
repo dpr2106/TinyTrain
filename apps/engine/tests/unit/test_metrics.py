@@ -21,6 +21,40 @@ def test_classification_roc_auc_binary() -> None:
     proba = np.array([[0.9, 0.1], [0.8, 0.2], [0.2, 0.8], [0.1, 0.9]])
     metrics = classification_metrics(y_true, y_pred, y_proba=proba)
     assert metrics["rocAuc"] == pytest.approx(1.0)
+    assert metrics["logLoss"] == pytest.approx(0.1643, abs=1e-3)
+
+
+def test_classification_roc_auc_respects_label_order() -> None:
+    y_true = np.array(["yes", "yes", "no", "no"])
+    y_pred = y_true.copy()
+    # Column 0 aligns with labels[0] ("yes"), column 1 aligns with labels[1] ("no").
+    proba = np.array([[0.95, 0.05], [0.9, 0.1], [0.1, 0.9], [0.05, 0.95]])
+    metrics = classification_metrics(
+        y_true, y_pred, y_proba=proba, labels=["yes", "no"]
+    )
+    assert metrics["rocAuc"] == pytest.approx(1.0)
+    assert metrics["logLoss"] < 0.2
+    assert metrics["brierScore"] < 0.02
+
+
+def test_classification_roc_auc_multiclass() -> None:
+    y_true = np.array(["a", "b", "c", "a", "b", "c"])
+    y_pred = y_true.copy()
+    proba = np.array(
+        [
+            [0.8, 0.1, 0.1],
+            [0.1, 0.8, 0.1],
+            [0.1, 0.1, 0.8],
+            [0.7, 0.2, 0.1],
+            [0.2, 0.7, 0.1],
+            [0.1, 0.2, 0.7],
+        ]
+    )
+    metrics = classification_metrics(
+        y_true, y_pred, y_proba=proba, labels=["a", "b", "c"]
+    )
+    assert metrics["rocAuc"] == pytest.approx(1.0)
+    assert metrics["logLoss"] > 0.0
 
 
 def test_regression_metrics_known_values() -> None:
