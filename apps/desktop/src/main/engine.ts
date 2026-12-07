@@ -4,7 +4,14 @@ import { join, resolve } from 'node:path'
 
 import { app } from 'electron'
 
-import type { PredictOptions, TrainOptions } from '../shared/types'
+import type {
+  HistoryDeleteOptions,
+  HistoryExportOptions,
+  HistoryFilters,
+  HistoryListOptions,
+  PredictOptions,
+  TrainOptions
+} from '../shared/types'
 
 type Json = Record<string, unknown>
 
@@ -237,6 +244,60 @@ export class EngineClient extends EventEmitter {
     }
     const method = jobId.startsWith('predict-') ? 'prediction.cancel' : 'training.cancel'
     return this.request(method, { jobId })
+  }
+
+  private historyFilterParams(options: HistoryFilters): Json {
+    const params: Json = {}
+    if (options.task) {
+      params['task'] = options.task
+    }
+    if (options.model) {
+      params['model'] = options.model
+    }
+    if (options.jobId) {
+      params['jobId'] = options.jobId
+    }
+    if (options.since) {
+      params['since'] = options.since
+    }
+    if (options.before) {
+      params['before'] = options.before
+    }
+    return params
+  }
+
+  listHistory(options: HistoryListOptions = {}): Promise<Json> {
+    const params = this.historyFilterParams(options)
+    if (options.limit !== undefined) {
+      params['limit'] = options.limit
+    }
+    if (options.offset !== undefined) {
+      params['offset'] = options.offset
+    }
+    return this.request('history.list', params)
+  }
+
+  deleteHistory(options: HistoryDeleteOptions): Promise<Json> {
+    const params: Json = {}
+    if (options.id !== undefined) {
+      params['id'] = options.id
+    }
+    if (options.jobId) {
+      params['jobId'] = options.jobId
+    }
+    return this.request('history.delete', params)
+  }
+
+  exportHistory(options: HistoryExportOptions): Promise<Json> {
+    const params = this.historyFilterParams(options)
+    params['path'] = options.path
+    if (options.format) {
+      params['format'] = options.format
+    }
+    if (options.limit !== undefined) {
+      params['limit'] = options.limit
+    }
+    return this.request('history.export', params)
   }
 
   stop(): void {

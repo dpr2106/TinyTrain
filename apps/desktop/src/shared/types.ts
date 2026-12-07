@@ -104,3 +104,46 @@ export interface PathChoice {
   canceled: boolean
   path?: string
 }
+
+export interface HistoryFilters {
+  task?: 'classification' | 'regression'
+  model?: string
+  jobId?: string
+  since?: string
+  before?: string
+}
+
+export interface HistoryListOptions extends HistoryFilters {
+  limit?: number
+  offset?: number
+}
+
+export interface HistoryDeleteOptions {
+  id?: number
+  jobId?: string
+}
+
+export interface HistoryExportOptions extends HistoryFilters {
+  path: string
+  format?: 'json' | 'csv'
+  limit?: number
+}
+
+export interface HistoryListResult {
+  runs: Array<Record<string, unknown>>
+  total: number
+  limit: number
+  offset: number
+}
+
+export type HistoryListResponse =
+  | { ok: true; result: HistoryListResult }
+  | { ok: false; error: EngineErrorInfo }
+
+export type HistoryDeleteResponse =
+  | { ok: true; result: { deleted: number } }
+  | { ok: false; error: EngineErrorInfo }
+
+export type HistoryExportResponse =
+  | { ok: true; result: { path: string; count: number } }
+  | { ok: false; error: EngineErrorInfo }

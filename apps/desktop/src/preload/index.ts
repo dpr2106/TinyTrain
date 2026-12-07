@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type {
+  HistoryDeleteOptions,
+  HistoryDeleteResponse,
+  HistoryExportOptions,
+  HistoryExportResponse,
+  HistoryListOptions,
+  HistoryListResponse,
   InspectResponse,
   PathChoice,
   PredictOptions,
@@ -18,6 +24,12 @@ const api = {
   predict: (options: PredictOptions): Promise<PredictResponse> =>
     ipcRenderer.invoke('engine:predict', options),
   cancel: (): Promise<unknown> => ipcRenderer.invoke('engine:cancel'),
+  listHistory: (options?: HistoryListOptions): Promise<HistoryListResponse> =>
+    ipcRenderer.invoke('history:list', options),
+  deleteHistory: (options: HistoryDeleteOptions): Promise<HistoryDeleteResponse> =>
+    ipcRenderer.invoke('history:delete', options),
+  exportHistory: (options: HistoryExportOptions): Promise<HistoryExportResponse> =>
+    ipcRenderer.invoke('history:export', options),
   chooseCsv: (): Promise<PathChoice> => ipcRenderer.invoke('dataset:chooseFile'),
   inspectDataset: (options: { path: string; target?: string }): Promise<InspectResponse> =>
     ipcRenderer.invoke('dataset:inspect', options),

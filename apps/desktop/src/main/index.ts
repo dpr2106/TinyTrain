@@ -7,6 +7,13 @@ import type {
   DatasetPreview,
   DatasetProfile,
   EngineErrorInfo,
+  HistoryDeleteOptions,
+  HistoryDeleteResponse,
+  HistoryExportOptions,
+  HistoryExportResponse,
+  HistoryListOptions,
+  HistoryListResponse,
+  HistoryListResult,
   InspectResponse,
   PathChoice,
   PredictOptions,
@@ -145,6 +152,13 @@ function normalizeOptions(value: unknown): TrainOptions | null {
   ) {
     options.calibrationFolds = input.calibrationFolds
   }
+  if (
+    typeof input.maxSeconds === 'number' &&
+    Number.isInteger(input.maxSeconds) &&
+    input.maxSeconds >= 1
+  ) {
+    options.maxSeconds = input.maxSeconds
+  }
   return options
 }
 
@@ -236,6 +250,62 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('engine:cancel', () => engine.cancel())
+
+  ipcMain.handle(
+    'history:list',
+    async (_event, value: unknown): Promise<HistoryListResponse> => {
+      try {
+        const input =
+          value && typeof value === 'object' ? (value as HistoryListOptions) : {}
+        const result = (await engine.listHistory(input)) as unknown as HistoryListResult
+        return { ok: true, result }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'history:delete',
+    async (_event, value: unknown): Promise<HistoryDeleteResponse> => {
+      try {
+        const input =
+          value && typeof value === 'object' ? (value as HistoryDeleteOptions) : {}
+        if (input.id === undefined && !input.jobId) {
+          return {
+            ok: false,
+            error: { message: 'An id or jobId is required.', kind: 'request.invalid' }
+          }
+        }
+        const result = (await engine.deleteHistory(input)) as unknown as { deleted: number }
+        return { ok: true, result }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'history:export',
+    async (_event, value: unknown): Promise<HistoryExportResponse> => {
+      try {
+        const input =
+          value && typeof value === 'object' ? (value as Partial<HistoryExportOptions>) : {}
+        if (typeof input.path !== 'string' || !input.path) {
+          return {
+            ok: false,
+            error: { message: 'An export path is required.', kind: 'request.invalid' }
+          }
+        }
+        const result = (await engine.exportHistory(
+          input as HistoryExportOptions
+        )) as unknown as { path: string; count: number }
+        return { ok: true, result }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    }
+  )
 
   ipcMain.handle('dataset:samplePath', () => engine.sampleDatasetPath())
 
