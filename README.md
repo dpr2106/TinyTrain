@@ -6,43 +6,44 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M3 — CSV import, dataset profiling & backend hardening: complete (2026-12-06).** Bring any CSV:
-TinyTrain profiles it, suggests a target, shows per-column type/missing/unique stats, previews rows,
-and trains on the chosen target with optional feature-column exclusion.
+**M5 — feature-complete V1 backend: complete (2026-12-07).** The engine now covers the whole V1
+loop: streaming CSV ingest, column overrides, class weights, probability calibration, CV/tuning,
+in-app bundle inference, run-history management, and generated contracts. Desktop UI controls for
+the advanced options are the remaining frontend work.
 
 Measured outcomes:
 
-- 42 engine tests pass (unit, schema, golden/determinism, export, JSON-Schema + live-pipe
-  contract); Ruff and `tsc` are clean.
-- `dataset.inspect` returns row/column counts, per-column dtype/missing/unique/inferred task, a
-  suggested target, missing-cell totals, and the Zstd Parquet cache path; `dataset.preview` returns
-  JSON-safe rows (NaN and NumPy scalars normalized).
-- Typed error kinds (`dataset.not_found`, `dataset.parse_error`, `request.invalid`,
-  `model.incompatible`, `training.insufficient_data`, `training.cancelled`) flow from the worker to
-  the client through an atomic result envelope; duplicate/blank CSV headers and parse failures are
-  rejected before training.
-- Training validates split size, target presence/type, class count, minimum rows, and remaining
-  features; stratified splits fall back safely; `dropColumns` (CLI `--drop`) excludes features.
-- The desktop shows a live row preview with type dots and target highlighting, a feature-set panel
-  with per-column exclusion switches, a target selector with detected-task hints, model/task
-  selection, cancellation, and optional bundle export with report actions. Engine status is cached
-  so the UI never misses the startup handshake.
-- The interface is fully animated with Framer Motion and Lucide icons: an aurora-lit hero with a
-  pulsing brand mark, staggered card entrances, a skeleton-to-table preview transition, spring
-  feature switches, count-up metrics, growing importance bars, and a spring-in result card. All
-  motion honors `prefers-reduced-motion`. Fonts (Space Grotesk, JetBrains Mono) are bundled via
-  Fontsource and load offline — no CDN calls at runtime.
-- Training runs in a separate worker process; `training.cancel` hard-kills the job (Windows
-  process-tree kill) and the UI reports cancellation as a notice.
+- 86 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
+  contract); Ruff, strict mypy (source), `tsc`, and the renderer/main/preload build are clean.
+- CSV import streams into Parquet in bounded chunks above 32 MB, promoting int→float and
+  int→nullable dtypes without loading the whole file; inspect/preview read the Parquet cache.
+- `columns` accepts per-column `rename`, `type` (`numeric`/`categorical`/`ignore`), and `drop`;
+  overrides are validated, persisted in the bundle, and re-applied during prediction.
+- Training supports `classWeight` (`balanced`) for logistic/RF/HGB classifiers and
+  `calibration` (`sigmoid`/`isotonic`) with cross-validated calibration; metrics add `brierScore`.
+- Training results carry `crossValidation` and `tuning`; tuning uses per-model randomized search on
+  the training split only. Progress reports granular `tuning` and per-fold `cross_validation`
+  phases.
+- In-app inference: `prediction.start` / `prediction.cancel` load a saved bundle, select stored
+  features, re-apply column overrides, and return preview probabilities plus an optional CSV.
+- Run history supports filters (task/model/job/time), pagination, totals, delete, and JSON/CSV
+  export through RPC and CLI; storage failures never fail training.
+- Contracts are generated from JSON Schema into `packages/contracts/generated/v1.ts`; CI fails on
+  drift via `pnpm check:contracts`. `additionalProperties: false` remains enforced.
+- The desktop shows a live preview, feature switches, model/task selection, cancellation, and
+  export; main-process options forward split/CV/tuning/columns/class weights/calibration.
+- Training and prediction run in separate worker processes; cancellation hard-kills the job
+  (Windows process-tree kill).
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
   inspection, preview, training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known gaps carried forward: no column renaming/type overrides, cross-validation, or hyperparameter
-UI yet; contracts are hand-written (no codegen); UI still lives in `apps/desktop` (not
-`packages/ui`); and the public installer is unsigned — the signing pipeline is wired up but a real
-OV/EV certificate is needed to avoid SmartScreen warnings. A full clean-VM run is approximated by
-the clean-directory and fresh-install offline checks in `scripts/verify_packaged.mjs`.
+Known gaps carried forward: no desktop UI controls yet for split/seed, CV/tuning, class weights,
+calibration, column overrides, or in-app prediction; V1.1/V2 providers (LightGBM/XGBoost/Torch CPU)
+remain architecture-only; UI still lives in `apps/desktop` (not `packages/ui`); and the public
+installer is unsigned — the signing pipeline is wired up but a real OV/EV certificate is needed to
+avoid SmartScreen warnings. A full clean-VM run is approximated by the clean-directory and
+fresh-install offline checks in `scripts/verify_packaged.mjs`.
 
 See [`docs/case-study.md`](docs/case-study.md) for an end-to-end walkthrough and
 [`docs/benchmarks.md`](docs/benchmarks.md) for low-spec performance numbers.
@@ -71,18 +72,38 @@ pnpm install
 uv run --project apps/engine python -m tinytrain_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression
 
+# Add 5-fold cross-validation, randomized search, class weights, and calibration
+uv run --project apps/engine python -m tinytrain_engine train `
+  --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
+  --cv 5 --tune --tune-iterations 12 --class-weight balanced --calibrate sigmoid
+
+# Override column types/names (repeatable): rename, force numeric, ignore
+uv run --project apps/engine python -m tinytrain_engine train `
+  --csv fixtures/datasets/iris.csv --target species --model random_forest `
+  --rename "sepal length (cm)=sepal_length" --type sepal_length=numeric `
+  --ignore "sepal width (cm)"
+
+# Train and export a portable bundle + HTML report, then predict with it
+uv run --project apps/engine python -m tinytrain_engine train `
+  --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
+  --drop "sepal width (cm)" --output artifacts/models/iris
+uv run --project apps/engine python -m tinytrain_engine predict `
+  --bundle artifacts/models/iris --csv fixtures/datasets/iris.csv --output predictions.csv
+
+# List, filter, export, and delete local history
+uv run --project apps/engine python -m tinytrain_engine history --limit 10 --task classification
+uv run --project apps/engine python -m tinytrain_engine history --export history.csv --format csv
+uv run --project apps/engine python -m tinytrain_engine history --delete-job <job-id>
+
 # Profile or preview a dataset
 uv run --project apps/engine python -m tinytrain_engine inspect --csv fixtures/datasets/iris.csv
 uv run --project apps/engine python -m tinytrain_engine preview --csv fixtures/datasets/iris.csv --limit 5
 
-# Train and export a portable bundle + HTML report (optionally drop feature columns)
-uv run --project apps/engine python -m tinytrain_engine train `
-  --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
-  --drop "sepal width (cm)" --output artifacts/models/iris
-
 # Tests / lint / types
 uv run --project apps/engine pytest
 uv run --project apps/engine ruff check apps/engine/src apps/engine/tests
+uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/engine/src
+pnpm check:contracts
 pnpm --filter @tinytrain/desktop run typecheck
 
 # Desktop shell (development)

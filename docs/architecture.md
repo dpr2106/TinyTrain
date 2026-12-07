@@ -1,4 +1,4 @@
-# TinyTrain — Architecture (M0 baseline)
+# TinyTrain — Architecture (V1 / M5)
 
 ## Layers
 
@@ -19,17 +19,29 @@ touches IPC, UI, or the database.
 
 ## Data flow
 
-1. **Import:** CSV → detect encoding/delimiter → typed Parquet cache + dataset profile.
-2. **Configure:** user selects target, task, features, model, split/seed.
-3. **Train:** training worker loads Parquet, fits preprocessing *inside* each CV fold, trains,
-   evaluates on a held-out split, writes a versioned `.tinytrain` bundle.
-4. **Events:** worker emits JSONL progress events → engine → UI.
-5. **Export:** bundle + self-contained HTML report; prediction script and pinned requirements.
+1. **Import:** CSV → detect encoding/delimiter → typed Parquet cache + dataset profile. Files above
+   32 MB stream through bounded chunks (dtype promotion) instead of loading fully into memory.
+2. **Configure:** user selects target, task, features, model, split/seed, optional column
+   rename/type/ignore overrides, class weights, calibration, CV, and tuning.
+3. **Train:** training worker loads Parquet, applies overrides, fits preprocessing *inside* each CV
+   fold, optionally runs k-fold cross-validation and randomized hyperparameter search on the
+   training split only, optionally calibrates probabilities with cross-validation, trains, evaluates
+   on a held-out split, and writes a versioned `.tinytrain` bundle. Overrides and calibration
+   settings are persisted in the bundle.
+4. **Events:** worker emits JSONL progress events → engine → UI, including `tuning` and per-fold
+   `cross_validation` phases.
+5. **Predict:** `prediction.start` loads a bundle, re-applies stored column overrides, selects the
+   stored feature set, and returns preview probabilities plus an optional CSV.
+6. **Export:** bundle + self-contained HTML report; prediction script and pinned requirements.
+7. **History:** each run is recorded best-effort to SQLite (`tinytrain.db`) and `logs/runs.jsonl`
+   under the data dir; `history.list/delete/export` and the `history` CLI manage recent runs.
 
 ## Contracts
 
-`packages/contracts/schemas/v1/*.schema.json` is the single source of truth. TypeScript types and
-Pydantic models are generated from it (M1). Protocol version is independent of app semver.
+`packages/contracts/schemas/v1/*.schema.json` is the single source of truth. `scripts/generate-contracts.mjs`
+generates `packages/contracts/generated/v1.ts` for the desktop; `pnpm check:contracts` fails CI on
+drift. The engine validates payloads directly against the same schema shapes. Protocol version is
+independent of app semver.
 
 ## V2 plug-in
 

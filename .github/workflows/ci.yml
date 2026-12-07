@@ -20,6 +20,7 @@ jobs:
           enable-cache: true
       - run: uv sync --project apps/engine --frozen
       - run: uv run --project apps/engine ruff check apps/engine/src apps/engine/tests
+      - run: uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/engine/src
       - run: uv run --project apps/engine pytest
 
   desktop:
@@ -34,4 +35,5 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:contracts
       - run: pnpm --filter @tinytrain/desktop run typecheck
