@@ -103,6 +103,8 @@ def test_probability_calibration_is_applied() -> None:
     assert result["calibration"]["method"] == "sigmoid"
     assert result["calibration"]["folds"] == 3
     assert "brierScore" in result["metrics"]
+    assert result["featureImportance"]
+    assert len(result["featureImportance"]) == 5
 
 
 def test_progress_reports_tuning_and_each_cv_fold() -> None:

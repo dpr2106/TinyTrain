@@ -88,3 +88,21 @@ def test_unknown_override_column_rejected() -> None:
             target="label",
             columns={"missing": {"type": "numeric"}},
         )
+
+
+def test_categorical_override_handles_missing_values() -> None:
+    frame = _frame()
+    frame.loc[[0, 5, 10], "city"] = None
+    frame.loc[[1, 7], "income"] = None
+    result = train_from_frame(
+        frame,
+        target="label",
+        model_id="logistic_regression",
+        columns={
+            "city": {"type": "categorical"},
+            "income": {"type": "categorical"},
+        },
+    )
+    assert "city" in result["features"]["categorical"]
+    assert "income" in result["features"]["categorical"]
+    assert 0.0 <= result["metrics"]["accuracy"] <= 1.0

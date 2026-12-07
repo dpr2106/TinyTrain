@@ -46,7 +46,12 @@ for column, kind in typed.items():
     if column in frame.columns and kind == "numeric":
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
     elif column in frame.columns and kind == "categorical":
-        frame[column] = frame[column].astype(str)
+        series = frame[column]
+        frame[column] = pd.Series(
+            [None if pd.isna(value) else str(value) for value in series],
+            index=frame.index,
+            dtype=object,
+        )
 
 missing = [c for c in artifact["featureColumns"] if c not in frame.columns]
 if missing:

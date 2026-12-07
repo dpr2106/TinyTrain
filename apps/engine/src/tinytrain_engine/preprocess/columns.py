@@ -139,7 +139,12 @@ def apply_overrides(
             working[final] = converted
             summary["typed"][final] = "numeric"
         elif kind == "categorical":
-            working[final] = working[final].astype("string")
+            series = working[final]
+            working[final] = pd.Series(
+                [None if pd.isna(value) else str(value) for value in series],
+                index=working.index,
+                dtype=object,
+            )
             summary["typed"][final] = "categorical"
 
     if resolved_target is not None and resolved_target not in working.columns:

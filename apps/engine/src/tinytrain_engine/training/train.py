@@ -8,6 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, cast
 
+import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
@@ -98,6 +99,11 @@ def _pipeline(spec: ModelSpec, frame: pd.DataFrame, seed: int, class_weight: str
 
 def _base_pipeline(pipeline: Any) -> Pipeline:
     if isinstance(pipeline, CalibratedClassifierCV):
+        calibrated = getattr(pipeline, "calibrated_classifiers_", None)
+        if calibrated:
+            fitted = getattr(calibrated[0], "estimator", None)
+            if isinstance(fitted, Pipeline):
+                return fitted
         inner = getattr(pipeline, "estimator", None)
         if isinstance(inner, Pipeline):
             return inner
@@ -164,18 +170,34 @@ def _tune(
     return tuned, info
 
 
-def _feature_importance(pipeline: Any, feature_names: list[str]) -> list[dict[str, Any]] | None:
-    base = _base_pipeline(pipeline)
-    model = base.named_steps.get("model")
-    importances: Any = None
+def _raw_importances(model: Any) -> np.ndarray | None:
     if hasattr(model, "feature_importances_"):
-        importances = model.feature_importances_
-    elif hasattr(model, "coef_"):
-        coef = model.coef_
-        importances = abs(coef).mean(axis=0) if getattr(coef, "ndim", 1) > 1 else abs(coef)
+        return np.asarray(model.feature_importances_, dtype=float)
+    if hasattr(model, "coef_"):
+        coef = np.asarray(model.coef_, dtype=float)
+        return np.abs(coef).mean(axis=0) if coef.ndim > 1 else np.abs(coef)
+    return None
+
+
+def _feature_importance(pipeline: Any, feature_names: list[str]) -> list[dict[str, Any]] | None:
+    importances: np.ndarray | None = None
+    if isinstance(pipeline, CalibratedClassifierCV):
+        vectors: list[np.ndarray] = []
+        for entry in getattr(pipeline, "calibrated_classifiers_", []):
+            fold_pipe = getattr(entry, "estimator", None)
+            if not isinstance(fold_pipe, Pipeline):
+                continue
+            raw = _raw_importances(fold_pipe.named_steps.get("model"))
+            if raw is not None and len(raw) == len(feature_names):
+                vectors.append(raw)
+        if vectors:
+            importances = np.mean(vectors, axis=0)
+    if importances is None:
+        base = _base_pipeline(pipeline)
+        importances = _raw_importances(base.named_steps.get("model"))
     if importances is None:
         return None
-    pairs = zip(feature_names, importances, strict=False)
+    pairs = zip(feature_names, importances.tolist(), strict=False)
     ranked = sorted(pairs, key=lambda item: float(item[1]), reverse=True)
     return [{"feature": name, "importance": float(value)} for name, value in ranked]
 
