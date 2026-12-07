@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/prediction-request.schema.json",
+  "title": "PredictionRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["jobId", "artifactPath", "dataset"],
+  "properties": {
+    "jobId": { "type": "string", "minLength": 1 },
+    "artifactPath": { "type": "string", "minLength": 1 },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "dir": { "type": "string", "minLength": 1 }
+      }
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rename": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["numeric", "categorical", "ignore"] }
+        }
+      }
+    },
+    "cacheDir": { "type": "string", "minLength": 1 },
+    "previewLimit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+  }
+}

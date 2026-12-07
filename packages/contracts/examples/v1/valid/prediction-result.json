@@ -1,0 +1,22 @@
+{
+  "jobId": "job-predict",
+  "task": "classification",
+  "target": "species",
+  "rows": 150,
+  "featureColumns": [
+    "sepal length (cm)",
+    "sepal width (cm)",
+    "petal length (cm)",
+    "petal width (cm)"
+  ],
+  "labels": ["setosa", "versicolor", "virginica"],
+  "preview": [
+    {
+      "prediction": "setosa",
+      "probabilities": { "setosa": 0.98, "versicolor": 0.01, "virginica": 0.01 }
+    }
+  ],
+  "truncated": true,
+  "outputPath": "artifacts/predictions/predictions.csv",
+  "parquetPath": "cache/iris.parquet"
+}

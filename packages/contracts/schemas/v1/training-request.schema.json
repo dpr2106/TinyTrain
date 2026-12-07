@@ -39,6 +39,42 @@
         "seed": { "type": "integer" }
       }
     },
+    "crossValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "folds": { "type": "integer", "minimum": 2, "maximum": 20 }
+      }
+    },
+    "tuning": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "iterations": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "folds": { "type": "integer", "minimum": 2, "maximum": 20 }
+      }
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rename": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["numeric", "categorical", "ignore"] }
+        }
+      }
+    },
+    "classWeight": { "enum": ["none", "balanced"] },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": { "enum": ["none", "sigmoid", "isotonic"] },
+        "folds": { "type": "integer", "minimum": 2, "maximum": 20 }
+      }
+    },
     "options": {
       "type": "object",
       "additionalProperties": false,

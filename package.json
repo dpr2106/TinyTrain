@@ -9,6 +9,8 @@
     "package": "pnpm --filter @tinytrain/desktop package",
     "test:py": "uv run --project apps/engine pytest -m \"not perf\"",
     "test:contract": "uv run --project apps/engine pytest apps/engine/tests/contract",
+    "generate:contracts": "node scripts/generate-contracts.mjs",
+    "check:contracts": "node scripts/generate-contracts.mjs --check",
     "verify": "pnpm test:py"
   }
 }

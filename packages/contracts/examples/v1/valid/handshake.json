@@ -5,6 +5,13 @@
     "tasks": ["classification", "regression"],
     "models": ["logistic_regression", "hist_gradient_boosting_classifier"],
     "exportFormats": ["bundle"],
-    "cancellation": true
+    "cancellation": true,
+    "crossValidation": true,
+    "tuning": true,
+    "prediction": true,
+    "calibration": true,
+    "classWeights": true,
+    "columnOverrides": true,
+    "history": true
   }
 }

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.tinytrain.local/v1/prediction-result.schema.json",
+  "title": "PredictionResult",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["jobId", "task", "rows", "featureColumns", "preview"],
+  "properties": {
+    "jobId": { "type": "string", "minLength": 1 },
+    "task": { "enum": ["classification", "regression"] },
+    "target": { "type": ["string", "null"] },
+    "rows": { "type": "integer", "minimum": 0 },
+    "featureColumns": { "type": "array", "items": { "type": "string" } },
+    "labels": { "type": "array", "items": { "type": "string" } },
+    "preview": {
+      "type": "array",
+      "items": { "type": "object", "additionalProperties": true }
+    },
+    "truncated": { "type": "boolean" },
+    "outputPath": { "type": ["string", "null"] },
+    "parquetPath": { "type": "string", "minLength": 1 }
+  }
+}

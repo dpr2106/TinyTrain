@@ -13,6 +13,8 @@ VALID_EXAMPLES = {
     "training-request.json": "training-request",
     "training-result-classification.json": "training-result",
     "training-result-regression.json": "training-result",
+    "prediction-request.json": "prediction-request",
+    "prediction-result.json": "prediction-result",
     "progress-event.json": "progress-event",
     "dataset-profile.json": "dataset-profile",
     "dataset-preview.json": "dataset-preview",

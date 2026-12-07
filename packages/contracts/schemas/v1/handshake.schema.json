@@ -14,6 +14,13 @@
       "required": ["tasks", "models", "exportFormats"],
       "properties": {
         "cancellation": { "type": "boolean" },
+        "crossValidation": { "type": "boolean" },
+        "tuning": { "type": "boolean" },
+        "prediction": { "type": "boolean" },
+        "calibration": { "type": "boolean" },
+        "classWeights": { "type": "boolean" },
+        "columnOverrides": { "type": "boolean" },
+        "history": { "type": "boolean" },
         "tasks": {
           "type": "array",
           "items": { "enum": ["classification", "regression"] },

@@ -1,0 +1,10 @@
+{
+  "jobId": "job-predict",
+  "artifactPath": "artifacts/models/iris",
+  "dataset": { "path": "fixtures/datasets/iris.csv" },
+  "output": { "dir": "artifacts/predictions" },
+  "columns": {
+    "sepal length (cm)": { "type": "numeric" }
+  },
+  "previewLimit": 10
+}

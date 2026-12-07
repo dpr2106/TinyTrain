@@ -2,5 +2,20 @@
   "name": "@tinytrain/contracts",
   "version": "0.0.1",
   "private": true,
-  "description": "JSON Schema contracts shared by the TinyTrain UI and engine"
+  "description": "JSON Schema contracts shared by the TinyTrain UI and engine",
+  "types": "./generated/v1.ts",
+  "exports": {
+    ".": {
+      "types": "./generated/v1.ts",
+      "default": "./generated/v1.ts"
+    }
+  },
+  "files": [
+    "generated",
+    "schemas"
+  ],
+  "scripts": {
+    "generate": "node ../../scripts/generate-contracts.mjs",
+    "check": "node ../../scripts/generate-contracts.mjs --check"
+  }
 }

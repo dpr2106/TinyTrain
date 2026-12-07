@@ -56,6 +56,47 @@
       }
     },
     "metrics": { "type": "object" },
+    "crossValidation": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "properties": {
+        "folds": { "type": "integer", "minimum": 2 },
+        "scoring": { "type": "string" },
+        "scores": { "type": "array", "items": { "type": "number" } },
+        "mean": { "type": "number" },
+        "std": { "type": "number" }
+      }
+    },
+    "tuning": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "properties": {
+        "strategy": { "type": "string" },
+        "iterations": { "type": "integer", "minimum": 1 },
+        "folds": { "type": "integer", "minimum": 2 },
+        "scoring": { "type": "string" },
+        "bestScore": { "type": "number" },
+        "bestParams": { "type": "object" }
+      }
+    },
+    "classWeight": { "enum": ["none", "balanced"] },
+    "calibration": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "method": { "enum": ["sigmoid", "isotonic"] },
+        "folds": { "type": "integer", "minimum": 2 }
+      }
+    },
+    "columnOverrides": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "renamed": { "type": "object" },
+        "typed": { "type": "object" },
+        "ignored": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "labels": { "type": "array", "items": { "type": "string" } },
     "featureImportance": {
       "type": ["array", "null"],
