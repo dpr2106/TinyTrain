@@ -6,9 +6,13 @@ import {
   type Variants
 } from 'framer-motion'
 import {
+  BadgeCheck,
+  Boxes,
+  BrainCircuit,
   ChartColumn,
   Check,
-  CircleCheck,
+  ChevronDown,
+  CircleDot,
   CircleX,
   Cpu,
   Database,
@@ -17,25 +21,43 @@ import {
   FileText,
   FolderDown,
   FolderOpen,
+  Hash,
   Info,
   Layers,
+  LayoutGrid,
   LoaderCircle,
   Play,
   RotateCcw,
+  Rows3,
+  ShieldCheck,
+  Sigma,
   SlidersHorizontal,
+  Sparkle,
   Sparkles,
   Table2,
   Target,
+  TrendingUp,
+  Trees,
   Trophy,
-  X
+  UploadCloud,
+  WifiOff,
+  X,
+  Columns3,
+  type LucideIcon
 } from 'lucide-react'
+import * as Select from '@radix-ui/react-select'
+import * as Tooltip from '@radix-ui/react-tooltip'
+import NumberFlow from '@number-flow/react'
+import confetti from 'canvas-confetti'
+import { Toaster, toast } from 'sonner'
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
   type JSX,
-  type PointerEvent as ReactPointerEvent
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
 } from 'react'
 
 import type {
@@ -45,8 +67,10 @@ import type {
   PreviewCell,
   Task
 } from '../../shared/types'
+import ParticleField from './ParticleField'
 
 type Json = Record<string, any>
+type InferredTask = 'classification' | 'regression'
 
 interface ProgressState {
   phase: string
@@ -59,23 +83,76 @@ interface FeatureImportance {
   importance: number
 }
 
+interface ModelMeta {
+  label: string
+  desc: string
+  icon: LucideIcon
+  task: InferredTask
+  trait: string
+}
+
 const TASKS: Array<{ value: Task; label: string }> = [
-  { value: 'auto', label: 'Auto-detect' },
-  { value: 'classification', label: 'Classification' },
-  { value: 'regression', label: 'Regression' }
+  { value: 'auto', label: 'Auto' },
+  { value: 'classification', label: 'Classify' },
+  { value: 'regression', label: 'Regress' }
 ]
+
+const MODEL_META: Record<string, ModelMeta> = {
+  logistic_regression: {
+    label: 'Logistic Regression',
+    desc: 'Fast, interpretable linear baseline',
+    icon: Sigma,
+    task: 'classification',
+    trait: 'Fast'
+  },
+  random_forest_classifier: {
+    label: 'Random Forest',
+    desc: 'Robust ensemble of decision trees',
+    icon: Trees,
+    task: 'classification',
+    trait: 'Robust'
+  },
+  hist_gradient_boosting_classifier: {
+    label: 'Gradient Boosting',
+    desc: 'High-accuracy boosted trees',
+    icon: BrainCircuit,
+    task: 'classification',
+    trait: 'Accurate'
+  },
+  ridge_regression: {
+    label: 'Ridge Regression',
+    desc: 'Regularized linear regression',
+    icon: TrendingUp,
+    task: 'regression',
+    trait: 'Fast'
+  },
+  random_forest_regressor: {
+    label: 'Random Forest',
+    desc: 'Robust ensemble of decision trees',
+    icon: Trees,
+    task: 'regression',
+    trait: 'Robust'
+  },
+  hist_gradient_boosting_regressor: {
+    label: 'Gradient Boosting',
+    desc: 'High-accuracy boosted trees',
+    icon: BrainCircuit,
+    task: 'regression',
+    trait: 'Accurate'
+  }
+}
 
 const PREVIEW_ROWS = 12
 const EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
 
 const heroContainer: Variants = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.09, delayChildren: 0.05 } }
+  show: { transition: { staggerChildren: 0.08, delayChildren: 0.05 } }
 }
 
 const heroItem: Variants = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: EASE } }
+  hidden: { opacity: 0, y: 18 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: EASE } }
 }
 
 const statsContainer: Variants = {
@@ -84,22 +161,22 @@ const statsContainer: Variants = {
 }
 
 const statsItem: Variants = {
-  hidden: { opacity: 0, y: 10, scale: 0.98 },
+  hidden: { opacity: 0, y: 12, scale: 0.98 },
   show: {
     opacity: 1,
     y: 0,
     scale: 1,
-    transition: { type: 'spring', stiffness: 300, damping: 26 }
+    transition: { type: 'spring', stiffness: 320, damping: 26 }
   }
 }
 
 const metricsContainer: Variants = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.06, delayChildren: 0.1 } }
+  show: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } }
 }
 
 const metricsItem: Variants = {
-  hidden: { opacity: 0, y: 12, scale: 0.96 },
+  hidden: { opacity: 0, y: 14, scale: 0.96 },
   show: {
     opacity: 1,
     y: 0,
@@ -115,91 +192,15 @@ function prettyModel(id: string): string {
     .join(' ')
 }
 
-function useCountUp(value: number | null, duration = 700): number | null {
-  const [display, setDisplay] = useState<number | null>(value === null ? null : 0)
-
-  useEffect(() => {
-    if (value === null || !Number.isFinite(value)) {
-      setDisplay(value)
-      return
-    }
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setDisplay(value)
-      return
-    }
-    const started = performance.now()
-    let frame = 0
-    const tick = (now: number): void => {
-      const progress = Math.min(1, (now - started) / duration)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      setDisplay(value * eased)
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick)
-      }
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [value, duration])
-
-  return display
-}
-
-function Metric({
-  label,
-  value,
-  percent = false
-}: {
-  label: string
-  value: unknown
-  percent?: boolean
-}): JSX.Element {
-  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : null
-  const animated = useCountUp(numeric)
-  let display = '—'
-  if (animated !== null) {
-    display = percent ? `${(animated * 100).toFixed(1)}%` : animated.toFixed(3)
-  } else if (typeof value === 'string') {
-    display = value
-  }
+function modelMeta(id: string): ModelMeta {
   return (
-    <motion.div className="metric" variants={metricsItem}>
-      <span>{label}</span>
-      <strong>{display}</strong>
-    </motion.div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string | number }): JSX.Element {
-  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : null
-  const animated = useCountUp(numeric, 650)
-  const display =
-    numeric !== null ? Math.round(animated ?? numeric).toLocaleString() : value
-  return (
-    <motion.div className="stat" variants={statsItem}>
-      <span>{label}</span>
-      <strong>{display}</strong>
-    </motion.div>
-  )
-}
-
-function PreviewSkeleton({ columns }: { columns: number }): JSX.Element {
-  return (
-    <div className="preview-skeleton" aria-hidden="true">
-      {Array.from({ length: 7 }).map((_, row) => (
-        <div className="skeleton-row" key={row}>
-          {Array.from({ length: Math.max(columns, 4) }).map((__, cell) => (
-            <span
-              className="skeleton-cell"
-              key={cell}
-              style={{
-                width: `${52 + ((row + cell) % 4) * 16}px`,
-                animationDelay: `${row * 90}ms`
-              }}
-            />
-          ))}
-        </div>
-      ))}
-    </div>
+    MODEL_META[id] ?? {
+      label: prettyModel(id),
+      desc: 'Scikit-learn estimator',
+      icon: Cpu,
+      task: 'classification',
+      trait: 'Model'
+    }
   )
 }
 
@@ -244,6 +245,211 @@ function friendlyError(info: EngineErrorInfo): string {
   }
 }
 
+function Tip({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content className="tooltip" sideOffset={8}>
+          {label}
+          <Tooltip.Arrow className="tooltip-arrow" />
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  )
+}
+
+function SelectField({
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled
+}: {
+  value: string
+  onChange: (value: string) => void
+  options: Array<{ value: string; label: string }>
+  placeholder: string
+  disabled?: boolean
+}): JSX.Element {
+  return (
+    <Select.Root
+      value={value || undefined}
+      onValueChange={onChange}
+      disabled={disabled || options.length === 0}
+    >
+      <Select.Trigger className="select-trigger">
+        <Select.Value placeholder={placeholder} />
+        <Select.Icon className="select-icon">
+          <ChevronDown size={15} />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content className="select-content" position="popper" sideOffset={6}>
+          <Select.Viewport className="select-viewport">
+            {options.map((option) => (
+              <Select.Item key={option.value} value={option.value} className="select-item">
+                <Select.ItemText>{option.label}</Select.ItemText>
+                <Select.ItemIndicator className="select-indicator">
+                  <Check size={14} />
+                </Select.ItemIndicator>
+              </Select.Item>
+            ))}
+          </Select.Viewport>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  )
+}
+
+function Stat({
+  label,
+  value,
+  icon: Icon
+}: {
+  label: string
+  value: number
+  icon: LucideIcon
+}): JSX.Element {
+  return (
+    <motion.div className="stat" variants={statsItem}>
+      <span className="stat-label">
+        <Icon size={13} /> {label}
+      </span>
+      <strong className="stat-value">
+        <NumberFlow value={value} format={{ maximumFractionDigits: 0 }} />
+      </strong>
+    </motion.div>
+  )
+}
+
+function Metric({
+  label,
+  value,
+  percent = false,
+  decimals = 3
+}: {
+  label: string
+  value: unknown
+  percent?: boolean
+  decimals?: number
+}): JSX.Element {
+  const numeric = asNumber(value)
+  return (
+    <motion.div className="metric" variants={metricsItem}>
+      <span className="metric-label">{label}</span>
+      <strong className="metric-value">
+        {numeric === null ? (
+          typeof value === 'string' ? (
+            value
+          ) : (
+            '—'
+          )
+        ) : percent ? (
+          <NumberFlow value={numeric} format={{ style: 'percent', maximumFractionDigits: 1 }} />
+        ) : (
+          <NumberFlow
+            value={numeric}
+            format={{
+              minimumFractionDigits: decimals,
+              maximumFractionDigits: decimals
+            }}
+          />
+        )}
+      </strong>
+    </motion.div>
+  )
+}
+
+function Gauge({ value, label }: { value: number; label: string }): JSX.Element {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
+  const radius = 54
+  const circumference = 2 * Math.PI * radius
+  return (
+    <div className="gauge">
+      <svg viewBox="0 0 140 140" className="gauge-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="gauge-gradient" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#2dd4bf" />
+            <stop offset="55%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#818cf8" />
+          </linearGradient>
+        </defs>
+        <circle className="gauge-track" cx="70" cy="70" r={radius} />
+        <motion.circle
+          className="gauge-fill"
+          cx="70"
+          cy="70"
+          r={radius}
+          stroke="url(#gauge-gradient)"
+          strokeDasharray={circumference}
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: circumference * (1 - clamped) }}
+          transition={{ duration: 1.1, ease: EASE }}
+          transform="rotate(-90 70 70)"
+        />
+      </svg>
+      <div className="gauge-center">
+        <span className="gauge-value">
+          <NumberFlow value={clamped} format={{ style: 'percent', maximumFractionDigits: 1 }} />
+        </span>
+        <span className="gauge-label">{label}</span>
+      </div>
+    </div>
+  )
+}
+
+function PreviewSkeleton({ columns }: { columns: number }): JSX.Element {
+  return (
+    <div className="preview-skeleton" aria-hidden="true">
+      {Array.from({ length: 7 }).map((_, row) => (
+        <div className="skeleton-row" key={row}>
+          {Array.from({ length: Math.max(columns, 4) }).map((__, cell) => (
+            <span
+              className="skeleton-cell"
+              key={cell}
+              style={{
+                width: `${52 + ((row + cell) % 4) * 16}px`,
+                animationDelay: `${row * 90}ms`
+              }}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function StepRail({ stage }: { stage: 1 | 2 | 3 }): JSX.Element {
+  const steps = [
+    { n: 1, label: 'Dataset', icon: Database },
+    { n: 2, label: 'Configure', icon: SlidersHorizontal },
+    { n: 3, label: 'Result', icon: Trophy }
+  ]
+  return (
+    <div className="stepper">
+      {steps.map(({ n, label, icon: Icon }, index) => {
+        const state = n < stage ? 'done' : n === stage ? 'active' : 'upcoming'
+        return (
+          <div className={`stepper-step is-${state}`} key={n}>
+            <span className="stepper-dot">{n < stage ? <Check size={13} /> : <Icon size={13} />}</span>
+            <span className="stepper-label">{label}</span>
+            {index < steps.length - 1 && (
+              <span className="stepper-line">
+                <motion.span
+                  initial={false}
+                  animate={{ scaleX: n < stage ? 1 : 0 }}
+                  transition={{ duration: 0.5, ease: EASE }}
+                />
+              </span>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function App(): JSX.Element {
   const reduceMotion = useReducedMotion()
   const [status, setStatus] = useState<Json | null>(null)
@@ -259,6 +465,7 @@ export default function App(): JSX.Element {
   const [excluded, setExcluded] = useState<string[]>([])
   const [inspecting, setInspecting] = useState(false)
   const [previewing, setPreviewing] = useState(false)
+  const [dragging, setDragging] = useState(false)
 
   const [exportEnabled, setExportEnabled] = useState(false)
   const [exportDir, setExportDir] = useState<string | null>(null)
@@ -285,12 +492,23 @@ export default function App(): JSX.Element {
       const y = event.clientY
       pointerFrame.current = requestAnimationFrame(() => {
         pointerFrame.current = null
+        node.dataset.pointer = 'on'
         node.style.setProperty('--mx', `${x}px`)
         node.style.setProperty('--my', `${y}px`)
       })
     },
     []
   )
+
+  const handleCardGlow = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return
+    }
+    const node = event.currentTarget
+    const rect = node.getBoundingClientRect()
+    node.style.setProperty('--gx', `${event.clientX - rect.left}px`)
+    node.style.setProperty('--gy', `${event.clientY - rect.top}px`)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -357,9 +575,14 @@ export default function App(): JSX.Element {
         const suggested =
           response.profile.suggestedTarget ?? response.profile.columns[0]?.name ?? ''
         setTarget(suggested)
+        toast.success('Dataset ready', {
+          description: `${response.profile.rows.toLocaleString()} rows · ${response.profile.columnCount} columns`
+        })
       } else {
         setDatasetPath(null)
-        setError(friendlyError(response.error))
+        const message = friendlyError(response.error)
+        setError(message)
+        toast.error('Could not read dataset', { description: message })
       }
     } catch (err) {
       setDatasetPath(null)
@@ -403,6 +626,46 @@ export default function App(): JSX.Element {
     }
   }, [inspect])
 
+  useEffect(() => {
+    const unsubscribe = window.tinytrain.onFileDropped((path) => {
+      setDatasetPath(path)
+      void inspect(path)
+    })
+    return unsubscribe
+  }, [inspect])
+
+  useEffect(() => {
+    let depth = 0
+    const onEnter = (event: DragEvent): void => {
+      event.preventDefault()
+      depth += 1
+      setDragging(true)
+    }
+    const onOver = (event: DragEvent): void => event.preventDefault()
+    const onLeave = (event: DragEvent): void => {
+      event.preventDefault()
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) {
+        setDragging(false)
+      }
+    }
+    const onDrop = (event: DragEvent): void => {
+      event.preventDefault()
+      depth = 0
+      setDragging(false)
+    }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
+
   const toggleExcluded = useCallback(
     (name: string): void => {
       if (name === target) {
@@ -416,6 +679,14 @@ export default function App(): JSX.Element {
     },
     [target]
   )
+
+  const handleTargetChange = useCallback((next: string): void => {
+    setTarget(next)
+    setExcluded((current) => current.filter((name) => name !== next))
+    setResult(null)
+    setNotice(null)
+    setError(null)
+  }, [])
 
   const chooseExportDir = useCallback(async (): Promise<string | null> => {
     try {
@@ -463,13 +734,42 @@ export default function App(): JSX.Element {
       })
       if (response.ok) {
         setResult(response.result)
+        const payload = response.result as Json
+        const resultMetrics = (payload['metrics'] as Json | undefined) ?? {}
+        const isReg = payload['task'] === 'regression'
+        const primary = isReg ? resultMetrics['r2'] : resultMetrics['accuracy']
+        const primaryText =
+          typeof primary === 'number'
+            ? isReg
+              ? primary.toFixed(3)
+              : `${(primary * 100).toFixed(1)}%`
+            : ''
+        toast.success('Training complete', {
+          description: `${String(payload['modelLabel'])} · ${
+            isReg ? 'R²' : 'Accuracy'
+          } ${primaryText}`
+        })
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          confetti({
+            particleCount: 90,
+            spread: 72,
+            startVelocity: 34,
+            origin: { y: 0.68 },
+            colors: ['#2dd4bf', '#38bdf8', '#818cf8', '#c084fc', '#fbbf24']
+          })
+        }
       } else if (response.error.kind === 'training.cancelled') {
         setNotice('Training cancelled.')
+        toast('Training cancelled')
       } else {
-        setError(friendlyError(response.error))
+        const message = friendlyError(response.error)
+        setError(message)
+        toast.error('Training failed', { description: message })
       }
     } catch (err) {
-      setError(String(err))
+      const message = String(err)
+      setError(message)
+      toast.error('Training failed', { description: message })
     } finally {
       setRunning(false)
     }
@@ -493,10 +793,7 @@ export default function App(): JSX.Element {
   const importance: FeatureImportance[] = Array.isArray(result?.['featureImportance'])
     ? (result['featureImportance'] as FeatureImportance[]).slice(0, 6)
     : []
-  const maxImportance = Math.max(
-    1e-9,
-    ...importance.map((entry) => Math.abs(entry.importance))
-  )
+  const maxImportance = Math.max(1e-9, ...importance.map((entry) => Math.abs(entry.importance)))
   const bundleDir =
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
   const reportPath =
@@ -507,6 +804,8 @@ export default function App(): JSX.Element {
 
   const targetColumn = profile?.columns.find((column) => column.name === target)
   const detectedTask = targetColumn?.inferredTask ?? null
+  const effectiveTask: InferredTask =
+    task === 'auto' ? (detectedTask ?? 'classification') : task
   const featureColumns = profile
     ? profile.columns.filter((column) => column.name !== target)
     : []
@@ -516,6 +815,13 @@ export default function App(): JSX.Element {
   const columnMeta = new Map(
     (profile?.columns ?? []).map((column) => [column.name, column] as const)
   )
+  const modelChoices = models
+    .filter((id) => modelMeta(id).task === effectiveTask)
+    .map((id) => ({ id, meta: modelMeta(id) }))
+  const targetOptions = (profile?.columns ?? []).map((column) => ({
+    value: column.name,
+    label: column.name
+  }))
   const canTrain =
     engineReady &&
     Boolean(datasetPath) &&
@@ -524,59 +830,45 @@ export default function App(): JSX.Element {
     !inspecting &&
     includedCount > 0
 
+  useEffect(() => {
+    if (models.length === 0) {
+      return
+    }
+    const compatible = models.filter((id) => modelMeta(id).task === effectiveTask)
+    if (compatible.length === 0) {
+      return
+    }
+    setModel((current) => (compatible.includes(current) ? current : (compatible[0] ?? current)))
+  }, [effectiveTask, models])
+
+  const stage: 1 | 2 | 3 = result ? 3 : profile ? 2 : 1
+  const isRegression = resultTask === 'regression'
+  const primaryValue = isRegression
+    ? asNumber(metrics?.['r2'])
+    : asNumber(metrics?.['accuracy'])
+  const gaugeLabel = isRegression ? 'R²' : 'Accuracy'
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="app" ref={appRef} onPointerMove={handlePointerMove}>
-        <header className="hero">
-          <div className="aurora-field" aria-hidden="true">
-            <motion.span
-              className="aurora aurora-a"
-              animate={
-                reduceMotion
-                  ? undefined
-                  : {
-                      x: [0, 36, -18, 0],
-                      y: [0, -20, 14, 0],
-                      scale: [1, 1.1, 0.96, 1]
-                    }
-              }
-              transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <motion.span
-              className="aurora aurora-b"
-              animate={
-                reduceMotion
-                  ? undefined
-                  : {
-                      x: [0, -30, 20, 0],
-                      y: [0, 18, -14, 0],
-                      scale: [1, 0.94, 1.08, 1]
-                    }
-              }
-              transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
-            />
+      <Tooltip.Provider delayDuration={160}>
+        <div className="app" ref={appRef} onPointerMove={handlePointerMove}>
+          <div className="app-backdrop" aria-hidden="true">
+            <div className="grid-overlay" />
+            <ParticleField />
+            <div className="spotlight" />
+            <div className="grain" />
+            <div className="cursor-halo" />
+            <div className="cursor-dot" />
           </div>
 
-          <motion.div
-            className="hero-copy"
-            variants={heroContainer}
-            initial="hidden"
-            animate="show"
-          >
-            <motion.p className="eyebrow" variants={heroItem}>
-              Offline · CPU-only · tabular
-            </motion.p>
-            <motion.div className="brand" variants={heroItem}>
+          <header className="topbar">
+            <div className="brand-mini">
               <div className="brand-mark" aria-hidden="true">
                 {[0.45, 0.72, 1].map((height, index) => (
                   <motion.span
                     key={height}
                     style={{ height: `${height * 100}%` }}
-                    animate={
-                      reduceMotion
-                        ? undefined
-                        : { scaleY: [0.45, 1, 0.62, 0.86, 1] }
-                    }
+                    animate={reduceMotion ? undefined : { scaleY: [0.5, 1, 0.68, 0.9, 1] }}
                     transition={{
                       duration: 2.6,
                       repeat: Infinity,
@@ -586,627 +878,773 @@ export default function App(): JSX.Element {
                   />
                 ))}
               </div>
-              <h1>TinyTrain</h1>
-            </motion.div>
-            <motion.p className="lede" variants={heroItem}>
-              Bring a CSV. Profile it, shape the feature set, train, and export — all on
-              this machine.
-            </motion.p>
-          </motion.div>
-
-          <motion.div
-            className="engine-pill"
-            data-state={state}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.35, duration: 0.5, ease: EASE }}
-          >
-            <motion.span
-              className="dot"
-              animate={
-                engineReady && !reduceMotion
-                  ? { scale: [1, 1.4, 1], opacity: [1, 0.7, 1] }
-                  : undefined
-              }
-              transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <span className="pill-state">{state}</span>
-            {handshake && (
-              <span className="pill-meta">
-                v{String(handshake['engineVersion'])} · {models.length} models
-              </span>
-            )}
-          </motion.div>
-        </header>
-
-        <motion.section
-          className="card"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.12, duration: 0.5, ease: EASE }}
-        >
-          <h2>
-            <span className="step">01</span> <Database size={16} /> Dataset
-          </h2>
-          <div className="actions">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void chooseCsv()}
-              disabled={running || inspecting}
-            >
-              <FileSpreadsheet size={16} />
-              Choose CSV…
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void loadSample()}
-              disabled={running || inspecting}
-            >
-              <Sparkles size={16} />
-              Load sample (Iris)
-            </button>
-          </div>
-
-          {datasetPath && <p className="muted path">{datasetPath}</p>}
-
-          {inspecting && !profile && (
-            <div className="dataset-workbench loading" aria-busy="true">
-              <div className="preview-pane">
-                <div className="pane-head">
-                  <h3>
-                    <Table2 size={14} /> Preview
-                  </h3>
-                  <span className="badge">loading…</span>
-                </div>
-                <PreviewSkeleton columns={5} />
+              <div className="brand-text">
+                <span className="brand-name">TinyTrain</span>
+                <span className="brand-sub">offline ml studio</span>
               </div>
-              <aside className="feature-pane">
-                <div className="pane-head">
-                  <h3>
-                    <SlidersHorizontal size={14} /> Feature set
-                  </h3>
-                  <span className="badge">…</span>
-                </div>
-                <div className="feature-skeleton">
-                  {Array.from({ length: 5 }).map((_, index) => (
-                    <span
-                      className="skeleton-cell"
-                      key={index}
-                      style={{
-                        width: '100%',
-                        animationDelay: `${index * 90}ms`
-                      }}
-                    />
-                  ))}
-                </div>
-              </aside>
             </div>
-          )}
-
-          {profile && (
-            <>
-              <motion.div
-                className="stats"
-                variants={statsContainer}
-                initial="hidden"
-                animate="show"
+            <div className="topbar-right">
+              <Tip
+                label={`Engine ${state}${
+                  handshake ? ` · v${String(handshake['engineVersion'])}` : ''
+                }`}
               >
-                <Stat label="Rows" value={profile.rows} />
-                <Stat label="Columns" value={profile.columnCount} />
-                <Stat label="Numeric" value={profile.numericColumns} />
-                <Stat label="Categorical" value={profile.categoricalColumns} />
-                <Stat label="Missing cells" value={profile.missingCells} />
-              </motion.div>
+                <div className="engine-pill" data-state={state}>
+                  <motion.span
+                    className="dot"
+                    animate={
+                      engineReady && !reduceMotion
+                        ? { scale: [1, 1.4, 1], opacity: [1, 0.6, 1] }
+                        : undefined
+                    }
+                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                  />
+                  <span className="pill-state">{state}</span>
+                  {handshake && (
+                    <span className="pill-meta">
+                      v{String(handshake['engineVersion'])} · {models.length} models
+                    </span>
+                  )}
+                </div>
+              </Tip>
+            </div>
+          </header>
 
-              <div className="dataset-workbench">
+          <section className="hero">
+            <div className="aurora-field" aria-hidden="true">
+              <motion.span
+                className="aurora aurora-a"
+                animate={
+                  reduceMotion
+                    ? undefined
+                    : { x: [0, 40, -20, 0], y: [0, -22, 16, 0], scale: [1, 1.12, 0.95, 1] }
+                }
+                transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
+              />
+              <motion.span
+                className="aurora aurora-b"
+                animate={
+                  reduceMotion
+                    ? undefined
+                    : { x: [0, -34, 22, 0], y: [0, 20, -16, 0], scale: [1, 0.94, 1.1, 1] }
+                }
+                transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
+              />
+            </div>
+
+            <motion.div
+              className="hero-copy"
+              variants={heroContainer}
+              initial="hidden"
+              animate="show"
+            >
+              <motion.p className="eyebrow" variants={heroItem}>
+                <Sparkle size={13} /> Offline · CPU-only · Tabular
+              </motion.p>
+              <motion.h1 variants={heroItem}>
+                Train models on your data,
+                <span className="hero-gradient">without the cloud.</span>
+              </motion.h1>
+              <motion.p className="lede" variants={heroItem}>
+                Bring a CSV. Profile it, shape the feature set, train, evaluate, and export —
+                every byte stays on this machine.
+              </motion.p>
+              <motion.div className="hero-chips" variants={heroItem}>
+                <span className="hero-chip">
+                  <ShieldCheck size={13} /> 100% local
+                </span>
+                <span className="hero-chip">
+                  <WifiOff size={13} /> No network
+                </span>
+                <span className="hero-chip">
+                  <Cpu size={13} /> CPU-only
+                </span>
+                <span className="hero-chip">
+                  <Boxes size={13} /> 6 models
+                </span>
+              </motion.div>
+            </motion.div>
+          </section>
+
+          <StepRail stage={stage} />
+
+          <motion.section
+            className="card"
+            onPointerMove={handleCardGlow}
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1, duration: 0.5, ease: EASE }}
+          >
+            <div className="card-head">
+              <h2>
+                <span className="step">01</span> <Database size={17} /> Dataset
+              </h2>
+              {profile && (
+                <span className="head-chip">
+                  <Check size={13} /> loaded
+                </span>
+              )}
+            </div>
+
+            <div className={`import-panel${dragging ? ' is-dragging' : ''}`}>
+              <div className="import-glow" aria-hidden="true" />
+              <div className="dropzone">
+                <span className="dropzone-icon">
+                  <UploadCloud size={22} />
+                </span>
+                <div className="dropzone-text">
+                  <strong>Drop a CSV anywhere</strong>
+                  <span>or pick a file — it is profiled locally</span>
+                </div>
+                <div className="import-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => void chooseCsv()}
+                    disabled={running || inspecting}
+                  >
+                    <FileSpreadsheet size={16} /> Choose CSV
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    onClick={() => void loadSample()}
+                    disabled={running || inspecting}
+                  >
+                    <Sparkles size={16} /> Load Iris sample
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {datasetPath && <p className="muted path">{datasetPath}</p>}
+
+            {inspecting && !profile && (
+              <div className="dataset-workbench loading" aria-busy="true">
                 <div className="preview-pane">
                   <div className="pane-head">
                     <h3>
                       <Table2 size={14} /> Preview
                     </h3>
-                    <span className="badge">
-                      {previewing
-                        ? 'loading…'
-                        : preview
-                          ? `${preview.rows.length}${preview.truncated ? '+' : ''} rows`
-                          : 'unavailable'}
-                    </span>
+                    <span className="badge">loading…</span>
                   </div>
-                  <AnimatePresence mode="wait" initial={false}>
-                    {preview ? (
-                      <motion.div
-                        key="preview"
-                        className="preview-scroll"
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.25 }}
-                      >
-                        <table className="preview-table">
-                          <thead>
-                            <tr>
-                              {preview.columns.map((name) => {
-                                const meta = columnMeta.get(name)
-                                const isTarget = name === target
-                                const isExcluded = excluded.includes(name)
-                                return (
-                                  <th
-                                    key={name}
-                                    className={`${isTarget ? 'is-target' : ''}${
-                                      isExcluded ? ' is-excluded' : ''
-                                    }`}
-                                  >
-                                    <span className="col-head">
-                                      <span
-                                        className={`type-dot ${
-                                          meta?.numeric ? 'num' : 'cat'
-                                        }`}
-                                      />
-                                      <span className="col-name">{name}</span>
-                                      {isTarget && <span className="tag">target</span>}
-                                    </span>
-                                  </th>
-                                )
-                              })}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {preview.rows.map((row, rowIndex) => (
-                              <motion.tr
-                                key={rowIndex}
-                                initial={{ opacity: 0, y: 5 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{
-                                  delay: rowIndex * 0.025,
-                                  duration: 0.25
-                                }}
-                              >
-                                {preview.columns.map((name) => {
-                                  const isTarget = name === target
-                                  const isExcluded = excluded.includes(name)
-                                  return (
-                                    <td
-                                      key={name}
-                                      className={`${isTarget ? 'is-target' : ''}${
-                                        isExcluded ? ' is-excluded' : ''
-                                      }`}
-                                      title={formatCell(row[name])}
-                                    >
-                                      {formatCell(row[name])}
-                                    </td>
-                                  )
-                                })}
-                              </motion.tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </motion.div>
-                    ) : previewing ? (
-                      <motion.div
-                        key="skeleton"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                      >
-                        <PreviewSkeleton columns={profile.columnCount} />
-                      </motion.div>
-                    ) : (
-                      <motion.p
-                        key="empty"
-                        className="muted pane-empty"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                      >
-                        No preview available for this dataset.
-                      </motion.p>
-                    )}
-                  </AnimatePresence>
+                  <PreviewSkeleton columns={5} />
                 </div>
-
                 <aside className="feature-pane">
                   <div className="pane-head">
                     <h3>
                       <SlidersHorizontal size={14} /> Feature set
                     </h3>
-                    <span className="badge">
-                      {includedCount} of {featureColumns.length}
-                    </span>
+                    <span className="badge">…</span>
                   </div>
-                  <p className="hint">Toggle a column off to exclude it from training.</p>
-                  <div className="feature-list">
-                    {profile.columns.map((column, index) => {
-                      const isTarget = column.name === target
-                      const isExcluded = excluded.includes(column.name)
-                      return (
-                        <motion.button
-                          type="button"
-                          key={column.name}
-                          style={{ animationDelay: `${index * 35}ms` }}
-                          className={`feature-row${isTarget ? ' is-target' : ''}${
-                            isExcluded ? ' is-excluded' : ''
-                          }`}
-                          onClick={() => toggleExcluded(column.name)}
-                          disabled={isTarget || running}
-                          aria-pressed={isTarget ? true : !isExcluded}
-                          title={
-                            isTarget
-                              ? 'Target columns cannot be excluded'
-                              : 'Toggle feature'
-                          }
-                          whileHover={
-                            isTarget || running ? undefined : { x: 3 }
-                          }
-                          whileTap={
-                            isTarget || running ? undefined : { scale: 0.985 }
-                          }
-                        >
-                          <span
-                            className={`type-dot ${column.numeric ? 'num' : 'cat'}`}
-                          />
-                          <span className="feature-name">{column.name}</span>
-                          <span className="feature-meta">
-                            {column.missing > 0
-                              ? `${column.missing} missing`
-                              : `${column.unique} unique`}
-                          </span>
-                          {isTarget ? (
-                            <span className="tag">target</span>
-                          ) : (
-                            <span
-                              className={`switch${isExcluded ? '' : ' on'}`}
-                              aria-hidden="true"
-                            >
-                              <motion.span
-                                animate={{ x: isExcluded ? 0 : 13 }}
-                                transition={{
-                                  type: 'spring',
-                                  stiffness: 500,
-                                  damping: 32
-                                }}
-                              />
-                            </span>
-                          )}
-                        </motion.button>
-                      )
-                    })}
+                  <div className="feature-skeleton">
+                    {Array.from({ length: 5 }).map((_, index) => (
+                      <span
+                        className="skeleton-cell"
+                        key={index}
+                        style={{ width: '100%', animationDelay: `${index * 90}ms` }}
+                      />
+                    ))}
                   </div>
-                  {excluded.length > 0 && (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => setExcluded([])}
-                      disabled={running}
-                    >
-                      <RotateCcw size={13} />
-                      Reset exclusions
-                    </button>
-                  )}
                 </aside>
               </div>
-              <p className="muted path cache-path">Parquet cache: {profile.parquetPath}</p>
-            </>
-          )}
-
-          {!profile && !inspecting && (
-            <p className="muted">
-              Choose a CSV file or load the bundled Iris sample to begin.
-            </p>
-          )}
-        </motion.section>
-
-        <motion.section
-          className="card"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2, duration: 0.5, ease: EASE }}
-        >
-          <h2>
-            <span className="step">02</span> <Cpu size={16} /> Configuration
-          </h2>
-          <div className="field-grid">
-            <label className="field">
-              <span>Target column</span>
-              <select
-                value={target}
-                onChange={(event) => {
-                  const nextTarget = event.target.value
-                  setTarget(nextTarget)
-                  setExcluded((current) =>
-                    current.filter((name) => name !== nextTarget)
-                  )
-                  setResult(null)
-                  setNotice(null)
-                  setError(null)
-                }}
-                disabled={running || !profile}
-              >
-                {!profile && <option value="">Choose a dataset first</option>}
-                {profile?.columns.map((column) => (
-                  <option key={column.name} value={column.name}>
-                    {column.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span>Task</span>
-              <select
-                value={task}
-                onChange={(event) => setTask(event.target.value as Task)}
-                disabled={running}
-              >
-                {TASKS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {detectedTask && <small className="muted">Detected: {detectedTask}</small>}
-            </label>
-
-            <label className="field">
-              <span>Model</span>
-              <select
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-                disabled={running || models.length === 0}
-              >
-                {models.map((id) => (
-                  <option key={id} value={id}>
-                    {prettyModel(id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="run-summary">
-            <span className="summary-chip">
-              <Target size={13} /> Target <strong>{target || '—'}</strong>
-            </span>
-            <span className="summary-chip">
-              <Layers size={13} /> <strong>{includedCount}</strong> features
-            </span>
-            {excluded.length > 0 && (
-              <span className="summary-chip warn">
-                <EyeOff size={13} /> {excluded.length} excluded
-              </span>
             )}
-          </div>
 
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={exportEnabled}
-              onChange={(event) => setExportEnabled(event.target.checked)}
-              disabled={running}
-            />
-            <span>
-              <FolderDown size={14} /> Export model bundle + HTML report
-            </span>
-          </label>
-
-          {exportEnabled && (
-            <div className="export-row">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => void chooseExportDir()}
-                disabled={running}
-              >
-                <FolderDown size={16} />
-                Choose folder…
-              </button>
-              <span className="muted path">{exportDir ?? 'No folder selected'}</span>
-            </div>
-          )}
-
-          <div className="actions">
-            <button onClick={() => void run()} disabled={running || !canTrain}>
-              {running ? (
-                <LoaderCircle size={16} className="spin" />
-              ) : (
-                <Play size={16} />
-              )}
-              {running ? 'Training…' : 'Train model'}
-            </button>
-            {running && (
-              <button type="button" className="danger" onClick={() => void cancel()}>
-                <X size={16} />
-                Cancel
-              </button>
-            )}
-          </div>
-
-          {progress && (
-            <>
-              <div
-                className={`progress${running ? ' active' : ''}`}
-                aria-label="training progress"
-              >
+            {profile && (
+              <>
                 <motion.div
-                  className="bar"
-                  animate={{
-                    width: `${Math.round(
-                      Math.max(0, Math.min(1, progress.progress)) * 100
-                    )}%`
-                  }}
-                  transition={
-                    reduceMotion
-                      ? { duration: 0 }
-                      : { type: 'spring', stiffness: 120, damping: 20 }
-                  }
-                />
-              </div>
-              <p className="muted">
-                {progress.phase} — {progress.message ?? ''}
-              </p>
-            </>
-          )}
-
-          <AnimatePresence>
-            {notice && (
-              <motion.p
-                key="notice"
-                className="notice"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
-                <Info size={14} /> {notice}
-              </motion.p>
-            )}
-            {error && (
-              <motion.p
-                key="error"
-                className="error"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
-                <CircleX size={14} /> {error}
-              </motion.p>
-            )}
-          </AnimatePresence>
-        </motion.section>
-
-        <AnimatePresence>
-          {result && (
-            <motion.section
-              className="card"
-              key="result"
-              initial={{ opacity: 0, y: 24, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.99 }}
-              transition={{ type: 'spring', stiffness: 220, damping: 26 }}
-            >
-              <h2>
-                <span className="step">03</span> <Trophy size={16} /> Result
-              </h2>
-              <p className="muted">
-                {String(result['modelLabel'])} · target {String(result['target'])}
-                {rows
-                  ? ` · ${String(rows['train'])} train / ${String(rows['test'])} test`
-                  : ''}
-                {droppedRequested.length > 0
-                  ? ` · ${droppedRequested.length} excluded`
-                  : ''}
-              </p>
-
-              {metrics && resultTask === 'regression' ? (
-                <motion.div
-                  className="metrics"
-                  variants={metricsContainer}
+                  className="stats"
+                  variants={statsContainer}
                   initial="hidden"
                   animate="show"
                 >
-                  <Metric label="R²" value={metrics['r2']} />
-                  <Metric label="RMSE" value={metrics['rmse']} />
-                  <Metric label="MAE" value={metrics['mae']} />
-                  {asNumber(metrics['mape']) !== null && (
-                    <Metric label="MAPE" value={metrics['mape']} percent />
-                  )}
+                  <Stat label="Rows" value={profile.rows} icon={Rows3} />
+                  <Stat label="Columns" value={profile.columnCount} icon={Columns3} />
+                  <Stat label="Numeric" value={profile.numericColumns} icon={Hash} />
+                  <Stat label="Categorical" value={profile.categoricalColumns} icon={LayoutGrid} />
+                  <Stat label="Missing" value={profile.missingCells} icon={CircleDot} />
                 </motion.div>
-              ) : (
-                metrics && (
-                  <motion.div
-                    className="metrics"
-                    variants={metricsContainer}
-                    initial="hidden"
-                    animate="show"
-                  >
-                    <Metric label="Accuracy" value={metrics['accuracy']} />
-                    <Metric label="Balanced acc." value={metrics['balancedAccuracy']} />
-                    <Metric label="Macro F1" value={metrics['f1Macro']} />
-                    {asNumber(metrics['rocAuc']) !== null && (
-                      <Metric label="ROC AUC" value={metrics['rocAuc']} />
-                    )}
-                  </motion.div>
-                )
-              )}
 
-              {importance.length > 0 && (
-                <motion.div
-                  className="importance"
-                  key={String(result['timingMs'])}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.15 }}
-                >
-                  <h3>
-                    <ChartColumn size={14} /> Top features
-                  </h3>
-                  {importance.map((entry, index) => (
-                    <div className="importance-row" key={entry.feature}>
-                      <span className="importance-label">{entry.feature}</span>
-                      <span className="importance-bar">
-                        <motion.span
-                          style={{
-                            width: `${Math.round(
-                              (Math.abs(entry.importance) / maxImportance) * 100
-                            )}%`,
-                            transformOrigin: 'left center'
-                          }}
-                          initial={{ scaleX: 0 }}
-                          animate={{ scaleX: 1 }}
-                          transition={{
-                            duration: 0.7,
-                            delay: index * 0.07,
-                            ease: EASE
-                          }}
-                        />
-                      </span>
-                      <span className="importance-value">
-                        {entry.importance.toFixed(2)}
+                <div className="dataset-workbench">
+                  <div className="preview-pane">
+                    <div className="pane-head">
+                      <h3>
+                        <Table2 size={14} /> Preview
+                      </h3>
+                      <span className="badge">
+                        {previewing
+                          ? 'loading…'
+                          : preview
+                            ? `${preview.rows.length}${preview.truncated ? '+' : ''} rows`
+                            : 'unavailable'}
                       </span>
                     </div>
-                  ))}
-                </motion.div>
-              )}
-
-              {artifacts && (
-                <motion.div
-                  className="artifacts"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.25 }}
-                >
-                  <h3>
-                    <FolderOpen size={14} /> Exported artifacts
-                  </h3>
-                  <div className="actions">
-                    {reportPath && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void window.tinytrain.openPath(reportPath)}
-                      >
-                        <FileText size={16} />
-                        Open report
-                      </button>
-                    )}
-                    {bundleDir && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void window.tinytrain.openPath(bundleDir)}
-                      >
-                        <FolderOpen size={16} />
-                        Open model folder
-                      </button>
-                    )}
+                    <AnimatePresence mode="wait" initial={false}>
+                      {preview ? (
+                        <motion.div
+                          key="preview"
+                          className="preview-scroll"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.25 }}
+                        >
+                          <table className="preview-table">
+                            <thead>
+                              <tr>
+                                {preview.columns.map((name) => {
+                                  const meta = columnMeta.get(name)
+                                  const isTarget = name === target
+                                  const isExcluded = excluded.includes(name)
+                                  return (
+                                    <th
+                                      key={name}
+                                      className={`${isTarget ? 'is-target' : ''}${
+                                        isExcluded ? ' is-excluded' : ''
+                                      }`}
+                                    >
+                                      <span className="col-head">
+                                        <span
+                                          className={`type-dot ${
+                                            meta?.numeric ? 'num' : 'cat'
+                                          }`}
+                                        />
+                                        <span className="col-name">{name}</span>
+                                        {isTarget && <span className="tag">target</span>}
+                                      </span>
+                                    </th>
+                                  )
+                                })}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {preview.rows.map((row, rowIndex) => (
+                                <motion.tr
+                                  key={rowIndex}
+                                  initial={{ opacity: 0, y: 5 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  transition={{ delay: rowIndex * 0.025, duration: 0.25 }}
+                                >
+                                  {preview.columns.map((name) => {
+                                    const isTarget = name === target
+                                    const isExcluded = excluded.includes(name)
+                                    return (
+                                      <td
+                                        key={name}
+                                        className={`${isTarget ? 'is-target' : ''}${
+                                          isExcluded ? ' is-excluded' : ''
+                                        }`}
+                                        title={formatCell(row[name])}
+                                      >
+                                        {formatCell(row[name])}
+                                      </td>
+                                    )
+                                  })}
+                                </motion.tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </motion.div>
+                      ) : previewing ? (
+                        <motion.div
+                          key="skeleton"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                        >
+                          <PreviewSkeleton columns={profile.columnCount} />
+                        </motion.div>
+                      ) : (
+                        <motion.p
+                          key="empty"
+                          className="muted pane-empty"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                        >
+                          No preview available for this dataset.
+                        </motion.p>
+                      )}
+                    </AnimatePresence>
                   </div>
-                  {bundleDir && <p className="muted path">{bundleDir}</p>}
-                </motion.div>
+
+                  <aside className="feature-pane">
+                    <div className="pane-head">
+                      <h3>
+                        <SlidersHorizontal size={14} /> Feature set
+                      </h3>
+                      <span className="badge">
+                        {includedCount} of {featureColumns.length}
+                      </span>
+                    </div>
+                    <p className="hint">Toggle a column off to exclude it from training.</p>
+                    <div className="feature-list">
+                      {profile.columns.map((column, index) => {
+                        const isTarget = column.name === target
+                        const isExcluded = excluded.includes(column.name)
+                        return (
+                          <motion.button
+                            type="button"
+                            key={column.name}
+                            style={{ animationDelay: `${index * 35}ms` }}
+                            className={`feature-row${isTarget ? ' is-target' : ''}${
+                              isExcluded ? ' is-excluded' : ''
+                            }`}
+                            onClick={() => toggleExcluded(column.name)}
+                            disabled={isTarget || running}
+                            aria-pressed={isTarget ? true : !isExcluded}
+                            title={
+                              isTarget
+                                ? 'Target columns cannot be excluded'
+                                : 'Toggle feature'
+                            }
+                            whileHover={isTarget || running ? undefined : { x: 3 }}
+                            whileTap={isTarget || running ? undefined : { scale: 0.985 }}
+                          >
+                            <span
+                              className={`type-dot ${column.numeric ? 'num' : 'cat'}`}
+                            />
+                            <span className="feature-name">{column.name}</span>
+                            <span className="feature-meta">
+                              {column.missing > 0
+                                ? `${column.missing} missing`
+                                : `${column.unique} unique`}
+                            </span>
+                            {isTarget ? (
+                              <span className="tag">target</span>
+                            ) : (
+                              <span
+                                className={`switch${isExcluded ? '' : ' on'}`}
+                                aria-hidden="true"
+                              >
+                                <motion.span
+                                  animate={{ x: isExcluded ? 0 : 13 }}
+                                  transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                                />
+                              </span>
+                            )}
+                          </motion.button>
+                        )
+                      })}
+                    </div>
+                    {excluded.length > 0 && (
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => setExcluded([])}
+                        disabled={running}
+                      >
+                        <RotateCcw size={13} />
+                        Reset exclusions
+                      </button>
+                    )}
+                  </aside>
+                </div>
+                <p className="muted path cache-path">Parquet cache: {profile.parquetPath}</p>
+              </>
+            )}
+
+            {!profile && !inspecting && (
+              <p className="muted empty-hint">
+                Choose a CSV file or load the bundled Iris sample to begin.
+              </p>
+            )}
+          </motion.section>
+
+          <motion.section
+            className="card"
+            onPointerMove={handleCardGlow}
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.18, duration: 0.5, ease: EASE }}
+          >
+            <div className="card-head">
+              <h2>
+                <span className="step">02</span> <SlidersHorizontal size={17} /> Configure
+              </h2>
+              {detectedTask && (
+                <span className="head-chip">
+                  <BadgeCheck size={13} /> {detectedTask}
+                </span>
               )}
-            </motion.section>
-          )}
-        </AnimatePresence>
-      </div>
+            </div>
+
+            <div className="config-grid">
+              <div className="field">
+                <span className="field-label">Target column</span>
+                <SelectField
+                  value={target}
+                  onChange={handleTargetChange}
+                  options={targetOptions}
+                  placeholder={profile ? 'Select target' : 'Choose a dataset first'}
+                  disabled={running || !profile}
+                />
+              </div>
+              <div className="field">
+                <span className="field-label">Task</span>
+                <div className="segmented" role="tablist" aria-label="Task">
+                  {TASKS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={task === option.value}
+                      className={`segment${task === option.value ? ' is-active' : ''}`}
+                      onClick={() => setTask(option.value)}
+                      disabled={running}
+                    >
+                      {task === option.value && (
+                        <motion.span
+                          layoutId="task-pill"
+                          className="segment-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        />
+                      )}
+                      <span className="segment-label">{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="model-section">
+              <div className="model-section-head">
+                <span className="field-label">Model</span>
+                <span className="model-count">{modelChoices.length} available</span>
+              </div>
+              <div className="model-grid">
+                {modelChoices.map(({ id, meta }) => {
+                  const Icon = meta.icon
+                  const selected = model === id
+                  return (
+                    <motion.button
+                      key={id}
+                      type="button"
+                      className={`model-card${selected ? ' is-selected' : ''}`}
+                      onClick={() => setModel(id)}
+                      disabled={running}
+                      whileHover={running ? undefined : { y: -3 }}
+                      whileTap={running ? undefined : { scale: 0.985 }}
+                    >
+                      <span className="model-icon">
+                        <Icon size={20} />
+                      </span>
+                      <span className="model-info">
+                        <span className="model-name">{meta.label}</span>
+                        <span className="model-desc">{meta.desc}</span>
+                      </span>
+                      <span className="model-trait">{meta.trait}</span>
+                      {selected && (
+                        <span className="model-check">
+                          <Check size={13} />
+                        </span>
+                      )}
+                    </motion.button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="run-summary">
+              <span className="summary-chip">
+                <Target size={13} /> Target <strong>{target || '—'}</strong>
+              </span>
+              <span className="summary-chip">
+                <Layers size={13} /> <strong>{includedCount}</strong> features
+              </span>
+              {excluded.length > 0 && (
+                <Tip label={excluded.join(', ')}>
+                  <span className="summary-chip warn">
+                    <EyeOff size={13} /> {excluded.length} excluded
+                  </span>
+                </Tip>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={`toggle-row${exportEnabled ? ' is-on' : ''}`}
+              onClick={() => setExportEnabled((value) => !value)}
+              disabled={running}
+              aria-pressed={exportEnabled}
+            >
+              <span className={`switch${exportEnabled ? ' on' : ''}`} aria-hidden="true">
+                <motion.span
+                  animate={{ x: exportEnabled ? 13 : 0 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                />
+              </span>
+              <span className="toggle-text">
+                <FolderDown size={15} /> Export model bundle + HTML report
+              </span>
+            </button>
+
+            {exportEnabled && (
+              <div className="export-row">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void chooseExportDir()}
+                  disabled={running}
+                >
+                  <FolderDown size={16} /> Choose folder
+                </button>
+                <span className="muted path">{exportDir ?? 'No folder selected'}</span>
+              </div>
+            )}
+
+            <div className="actions">
+              <button
+                className="btn btn-primary"
+                onClick={() => void run()}
+                disabled={running || !canTrain}
+              >
+                {running ? <LoaderCircle size={17} className="spin" /> : <Play size={17} />}
+                {running ? 'Training…' : 'Train model'}
+              </button>
+              {running && (
+                <button type="button" className="btn btn-danger" onClick={() => void cancel()}>
+                  <X size={16} /> Cancel
+                </button>
+              )}
+            </div>
+
+            {progress && (
+              <div className="progress-block">
+                <div className="progress-head">
+                  <span className="progress-phase">{progress.phase}</span>
+                  <span className="progress-pct">
+                    <NumberFlow
+                      value={Math.round(
+                        Math.max(0, Math.min(1, progress.progress)) * 100
+                      )}
+                      format={{ maximumFractionDigits: 0 }}
+                    />
+                    %
+                  </span>
+                </div>
+                <div className={`progress${running ? ' active' : ''}`} aria-label="training progress">
+                  <motion.div
+                    className="bar"
+                    animate={{
+                      width: `${Math.round(
+                        Math.max(0, Math.min(1, progress.progress)) * 100
+                      )}%`
+                    }}
+                    transition={
+                      reduceMotion
+                        ? { duration: 0 }
+                        : { type: 'spring', stiffness: 120, damping: 20 }
+                    }
+                  />
+                </div>
+                <p className="progress-msg">{progress.message}</p>
+              </div>
+            )}
+
+            <AnimatePresence>
+              {notice && (
+                <motion.p
+                  key="notice"
+                  className="notice"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <Info size={14} /> {notice}
+                </motion.p>
+              )}
+              {error && (
+                <motion.p
+                  key="error"
+                  className="error"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <CircleX size={14} /> {error}
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </motion.section>
+
+          <AnimatePresence>
+            {result && (
+              <motion.section
+                className="card result-card"
+                key="result"
+                onPointerMove={handleCardGlow}
+                data-task={resultTask ?? ''}
+                data-model={String(result['model'] ?? '')}
+                data-metrics={metrics ? JSON.stringify(metrics) : ''}
+                initial={{ opacity: 0, y: 26, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -16, scale: 0.99 }}
+                transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+              >
+                <div className="card-head">
+                  <h2>
+                    <span className="step">03</span> <Trophy size={17} /> Result
+                  </h2>
+                  {resultTask && (
+                    <span className="head-chip accent">
+                      <BadgeCheck size={13} /> {resultTask}
+                    </span>
+                  )}
+                </div>
+                <p className="result-meta">
+                  {String(result['modelLabel'])} · target {String(result['target'])}
+                  {rows ? ` · ${String(rows['train'])} train / ${String(rows['test'])} test` : ''}
+                  {droppedRequested.length > 0
+                    ? ` · ${droppedRequested.length} excluded`
+                    : ''}
+                </p>
+
+                <div className="result-grid">
+                  <div className="gauge-wrap">
+                    <Gauge value={primaryValue ?? 0} label={gaugeLabel} />
+                    <span className="gauge-caption">holdout {gaugeLabel.toLowerCase()}</span>
+                  </div>
+
+                  {metrics && isRegression ? (
+                    <motion.div
+                      className="metrics"
+                      variants={metricsContainer}
+                      initial="hidden"
+                      animate="show"
+                    >
+                      <Metric label="RMSE" value={metrics['rmse']} />
+                      <Metric label="MAE" value={metrics['mae']} />
+                      {asNumber(metrics['mape']) !== null && (
+                        <Metric label="MAPE" value={metrics['mape']} percent />
+                      )}
+                    </motion.div>
+                  ) : (
+                    metrics && (
+                      <motion.div
+                        className="metrics"
+                        variants={metricsContainer}
+                        initial="hidden"
+                        animate="show"
+                      >
+                        <Metric label="Balanced acc." value={metrics['balancedAccuracy']} percent />
+                        <Metric label="Macro F1" value={metrics['f1Macro']} percent />
+                        {asNumber(metrics['rocAuc']) !== null && (
+                          <Metric label="ROC AUC" value={metrics['rocAuc']} percent />
+                        )}
+                      </motion.div>
+                    )
+                  )}
+                </div>
+
+                {importance.length > 0 && (
+                  <motion.div
+                    className="importance"
+                    key={String(result['timingMs'])}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.15 }}
+                  >
+                    <h3 className="subhead">
+                      <ChartColumn size={14} /> Top features
+                    </h3>
+                    {importance.map((entry, index) => (
+                      <div className="importance-row" key={entry.feature}>
+                        <span className="importance-label">{entry.feature}</span>
+                        <span className="importance-bar">
+                          <motion.span
+                            style={{
+                              width: `${Math.round(
+                                (Math.abs(entry.importance) / maxImportance) * 100
+                              )}%`,
+                              transformOrigin: 'left center'
+                            }}
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: 1 }}
+                            transition={{ duration: 0.7, delay: index * 0.07, ease: EASE }}
+                          />
+                        </span>
+                        <span className="importance-value">
+                          <NumberFlow
+                            value={entry.importance}
+                            format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                          />
+                        </span>
+                      </div>
+                    ))}
+                  </motion.div>
+                )}
+
+                {artifacts && (
+                  <motion.div
+                    className="artifacts"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.25 }}
+                  >
+                    <h3 className="subhead">
+                      <FolderOpen size={14} /> Exported artifacts
+                    </h3>
+                    <div className="actions">
+                      {reportPath && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => void window.tinytrain.openPath(reportPath)}
+                        >
+                          <FileText size={16} /> Open report
+                        </button>
+                      )}
+                      {bundleDir && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => void window.tinytrain.openPath(bundleDir)}
+                        >
+                          <FolderOpen size={16} /> Open model folder
+                        </button>
+                      )}
+                    </div>
+                    {bundleDir && <p className="muted path">{bundleDir}</p>}
+                  </motion.div>
+                )}
+              </motion.section>
+            )}
+          </AnimatePresence>
+
+          <footer className="footer">
+            <span>
+              <ShieldCheck size={13} /> Local-only · no telemetry · works offline
+            </span>
+            <span className="footer-meta">
+              v{handshake ? String(handshake['engineVersion']) : '0.0.1'}
+            </span>
+          </footer>
+
+          <AnimatePresence>
+            {dragging && (
+              <motion.div
+                className="drag-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+              >
+                <motion.div
+                  className="drag-card"
+                  initial={{ scale: 0.94 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+                >
+                  <UploadCloud size={40} />
+                  <strong>Drop CSV to load</strong>
+                  <span>It stays on this machine.</span>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        <Toaster theme="dark" position="bottom-right" closeButton />
+      </Tooltip.Provider>
     </MotionConfig>
   )
 }

@@ -13,14 +13,21 @@
     "package": "electron-vite build && electron-builder --win --publish never"
   },
   "dependencies": {
+    "@tinytrain/contracts": "workspace:*",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@number-flow/react": "^0.6.2",
+    "@radix-ui/react-select": "^2.4.2",
+    "@radix-ui/react-tooltip": "^1.4.2",
+    "canvas-confetti": "^1.9.4",
     "framer-motion": "^15.0.1",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8"
   },
   "devDependencies": {
+    "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

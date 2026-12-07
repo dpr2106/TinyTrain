@@ -1,4 +1,16 @@
+import type {
+  PredictionRequest,
+  PredictionResult,
+  TrainingRequest,
+  TrainingResult
+} from '@tinytrain/contracts'
+
 export type Task = 'auto' | 'classification' | 'regression'
+
+export type TrainRequestParams = TrainingRequest
+export type PredictRequestParams = PredictionRequest
+export type TrainingResultPayload = TrainingResult
+export type PredictionResultPayload = PredictionResult
 
 export type InferredTask = 'classification' | 'regression'
 
@@ -31,6 +43,13 @@ export interface DatasetPreview {
   truncated: boolean
 }
 
+export type ColumnKind = 'numeric' | 'categorical' | 'ignore'
+
+export interface ColumnOverride {
+  rename?: string
+  type?: ColumnKind
+}
+
 export interface TrainOptions {
   datasetPath: string
   target: string
@@ -38,7 +57,30 @@ export interface TrainOptions {
   task: Task
   dropColumns?: string[]
   exportDir?: string
+  testSize?: number
+  seed?: number
+  cvFolds?: number
+  tune?: boolean
+  tuneIterations?: number
+  tuneFolds?: number
+  columns?: Record<string, ColumnOverride>
+  classWeight?: 'none' | 'balanced'
+  calibration?: 'none' | 'sigmoid' | 'isotonic'
+  calibrationFolds?: number
+  maxSeconds?: number
 }
+
+export interface PredictOptions {
+  artifactPath: string
+  datasetPath: string
+  outputPath?: string
+  previewLimit?: number
+  columns?: Record<string, ColumnOverride>
+}
+
+export type PredictResponse =
+  | { ok: true; result: PredictionResultPayload }
+  | { ok: false; error: EngineErrorInfo }
 
 export interface EngineErrorInfo {
   message: string

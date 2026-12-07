@@ -26,6 +26,7 @@ declare global {
       showItemInFolder: (path: string) => Promise<void>
       onEvent: (callback: (event: unknown) => void) => () => void
       onStatus: (callback: (status: unknown) => void) => () => void
+      onFileDropped: (callback: (path: string) => void) => () => void
     }
   }
 }

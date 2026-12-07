@@ -1,8 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type {
   InspectResponse,
   PathChoice,
+  PredictOptions,
+  PredictResponse,
   PreviewResponse,
   TrainOptions,
   TrainResponse
@@ -13,6 +15,8 @@ const api = {
   getStatus: (): Promise<unknown> => ipcRenderer.invoke('engine:status'),
   train: (options: TrainOptions): Promise<TrainResponse> =>
     ipcRenderer.invoke('engine:train', options),
+  predict: (options: PredictOptions): Promise<PredictResponse> =>
+    ipcRenderer.invoke('engine:predict', options),
   cancel: (): Promise<unknown> => ipcRenderer.invoke('engine:cancel'),
   chooseCsv: (): Promise<PathChoice> => ipcRenderer.invoke('dataset:chooseFile'),
   inspectDataset: (options: { path: string; target?: string }): Promise<InspectResponse> =>
@@ -36,6 +40,20 @@ const api = {
       callback(payload)
     ipcRenderer.on('engine:status', listener)
     return () => ipcRenderer.removeListener('engine:status', listener)
+  },
+  onFileDropped: (callback: (path: string) => void): (() => void) => {
+    const onDrop = (event: DragEvent): void => {
+      const file = event.dataTransfer?.files?.[0]
+      if (!file) {
+        return
+      }
+      const path = webUtils.getPathForFile(file)
+      if (path) {
+        callback(path)
+      }
+    }
+    window.addEventListener('drop', onDrop)
+    return () => window.removeEventListener('drop', onDrop)
   }
 }
 

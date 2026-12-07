@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 
 import { app } from 'electron'
 
-import type { TrainOptions } from '../shared/types'
+import type { PredictOptions, TrainOptions } from '../shared/types'
 
 type Json = Record<string, unknown>
 
@@ -165,7 +165,7 @@ export class EngineClient extends EventEmitter {
       jobId,
       dataset: { path: options.datasetPath, target: options.target, task: options.task },
       model: options.model,
-      split: { testSize: 0.2, seed: 42 }
+      split: { testSize: options.testSize ?? 0.2, seed: options.seed ?? 42 }
     }
     if (options.dropColumns && options.dropColumns.length > 0) {
       params['dropColumns'] = options.dropColumns
@@ -173,8 +173,57 @@ export class EngineClient extends EventEmitter {
     if (options.exportDir) {
       params['output'] = { dir: options.exportDir }
     }
+    if (options.cvFolds && options.cvFolds >= 2) {
+      params['crossValidation'] = { folds: options.cvFolds }
+    }
+    if (options.tune) {
+      params['tuning'] = {
+        enabled: true,
+        iterations: options.tuneIterations ?? 12,
+        folds: options.tuneFolds ?? 3
+      }
+    }
+    if (options.columns && Object.keys(options.columns).length > 0) {
+      params['columns'] = options.columns
+    }
+    if (options.classWeight && options.classWeight !== 'none') {
+      params['classWeight'] = options.classWeight
+    }
+    if (options.calibration && options.calibration !== 'none') {
+      params['calibration'] = {
+        method: options.calibration,
+        folds: options.calibrationFolds ?? 3
+      }
+    }
+    if (options.maxSeconds !== undefined) {
+      params['options'] = { maxSeconds: options.maxSeconds }
+    }
     this.activeJobId = jobId
     return this.request('training.start', params).finally(() => {
+      if (this.activeJobId === jobId) {
+        this.activeJobId = null
+      }
+    })
+  }
+
+  predict(options: PredictOptions): Promise<Json> {
+    const jobId = `predict-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const params: Json = {
+      jobId,
+      artifactPath: options.artifactPath,
+      dataset: { path: options.datasetPath }
+    }
+    if (options.outputPath) {
+      params['output'] = { path: options.outputPath }
+    }
+    if (options.columns && Object.keys(options.columns).length > 0) {
+      params['columns'] = options.columns
+    }
+    if (options.previewLimit !== undefined) {
+      params['previewLimit'] = options.previewLimit
+    }
+    this.activeJobId = jobId
+    return this.request('prediction.start', params).finally(() => {
       if (this.activeJobId === jobId) {
         this.activeJobId = null
       }
@@ -186,7 +235,8 @@ export class EngineClient extends EventEmitter {
     if (!jobId) {
       return Promise.resolve({ cancelled: false, reason: 'no active job' })
     }
-    return this.request('training.cancel', { jobId })
+    const method = jobId.startsWith('predict-') ? 'prediction.cancel' : 'training.cancel'
+    return this.request(method, { jobId })
   }
 
   stop(): void {

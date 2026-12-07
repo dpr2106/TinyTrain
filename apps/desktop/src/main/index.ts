@@ -3,11 +3,15 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 
 import type {
+  ColumnOverride,
   DatasetPreview,
   DatasetProfile,
   EngineErrorInfo,
   InspectResponse,
   PathChoice,
+  PredictOptions,
+  PredictResponse,
+  PredictionResultPayload,
   PreviewResponse,
   TrainOptions,
   TrainResponse
@@ -45,6 +49,34 @@ function createWindow(): void {
   }
 }
 
+function normalizeColumns(value: unknown): Record<string, ColumnOverride> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const columns: Record<string, ColumnOverride> = {}
+  for (const [name, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!name || !raw || typeof raw !== 'object') {
+      continue
+    }
+    const input = raw as { rename?: unknown; type?: unknown }
+    const entry: ColumnOverride = {}
+    if (typeof input.rename === 'string' && input.rename.trim()) {
+      entry.rename = input.rename.trim()
+    }
+    if (
+      input.type === 'numeric' ||
+      input.type === 'categorical' ||
+      input.type === 'ignore'
+    ) {
+      entry.type = input.type
+    }
+    if (entry.rename || entry.type) {
+      columns[name] = entry
+    }
+  }
+  return Object.keys(columns).length > 0 ? columns : undefined
+}
+
 function normalizeOptions(value: unknown): TrainOptions | null {
   if (!value || typeof value !== 'object') {
     return null
@@ -74,6 +106,72 @@ function normalizeOptions(value: unknown): TrainOptions | null {
   }
   if (typeof input.exportDir === 'string' && input.exportDir) {
     options.exportDir = input.exportDir
+  }
+  if (typeof input.testSize === 'number' && input.testSize > 0 && input.testSize < 1) {
+    options.testSize = input.testSize
+  }
+  if (typeof input.seed === 'number' && Number.isInteger(input.seed)) {
+    options.seed = input.seed
+  }
+  if (typeof input.cvFolds === 'number' && Number.isInteger(input.cvFolds)) {
+    options.cvFolds = input.cvFolds
+  }
+  if (typeof input.tune === 'boolean') {
+    options.tune = input.tune
+  }
+  if (typeof input.tuneIterations === 'number' && Number.isInteger(input.tuneIterations)) {
+    options.tuneIterations = input.tuneIterations
+  }
+  if (typeof input.tuneFolds === 'number' && Number.isInteger(input.tuneFolds)) {
+    options.tuneFolds = input.tuneFolds
+  }
+  const columns = normalizeColumns(input.columns)
+  if (columns) {
+    options.columns = columns
+  }
+  if (input.classWeight === 'balanced' || input.classWeight === 'none') {
+    options.classWeight = input.classWeight
+  }
+  if (
+    input.calibration === 'sigmoid' ||
+    input.calibration === 'isotonic' ||
+    input.calibration === 'none'
+  ) {
+    options.calibration = input.calibration
+  }
+  if (
+    typeof input.calibrationFolds === 'number' &&
+    Number.isInteger(input.calibrationFolds)
+  ) {
+    options.calibrationFolds = input.calibrationFolds
+  }
+  return options
+}
+
+function normalizePredictOptions(value: unknown): PredictOptions | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+  const input = value as Partial<PredictOptions>
+  if (typeof input.artifactPath !== 'string' || !input.artifactPath) {
+    return null
+  }
+  if (typeof input.datasetPath !== 'string' || !input.datasetPath) {
+    return null
+  }
+  const options: PredictOptions = {
+    artifactPath: input.artifactPath,
+    datasetPath: input.datasetPath
+  }
+  if (typeof input.outputPath === 'string' && input.outputPath) {
+    options.outputPath = input.outputPath
+  }
+  if (typeof input.previewLimit === 'number' && Number.isInteger(input.previewLimit)) {
+    options.previewLimit = input.previewLimit
+  }
+  const columns = normalizeColumns(input.columns)
+  if (columns) {
+    options.columns = columns
   }
   return options
 }
@@ -113,6 +211,25 @@ app.whenReady().then(() => {
     }
     try {
       return { ok: true, result: await engine.train(options) }
+    } catch (error) {
+      return { ok: false, error: describeError(error) }
+    }
+  })
+
+  ipcMain.handle('engine:predict', async (_event, value: unknown): Promise<PredictResponse> => {
+    const options = normalizePredictOptions(value)
+    if (!options) {
+      return {
+        ok: false,
+        error: {
+          message: 'A bundle path and dataset path are required.',
+          kind: 'request.invalid'
+        }
+      }
+    }
+    try {
+      const result = (await engine.predict(options)) as unknown as PredictionResultPayload
+      return { ok: true, result }
     } catch (error) {
       return { ok: false, error: describeError(error) }
     }
