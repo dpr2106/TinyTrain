@@ -13,6 +13,83 @@ ALLOWED_TYPES = {"numeric", "categorical", "ignore"}
 ALLOWED_KEYS = {"rename", "type"}
 
 
+def coerce_categorical_series(series: pd.Series) -> pd.Series:
+    """Convert non-missing values to strings and missing values to ``None``."""
+    return pd.Series(
+        [None if pd.isna(value) else str(value) for value in series],
+        index=series.index,
+        dtype=object,
+    )
+
+
+def sanitize_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Normalize pandas nullable extension dtypes so sklearn transformers never see ``pd.NA``."""
+    needs_copy = False
+    for column in frame.columns:
+        series = frame[column]
+        if isinstance(series.dtype, pd.api.extensions.ExtensionDtype) or (
+            series.dtype == object and series.isna().any()
+        ):
+            needs_copy = True
+            break
+    if not needs_copy:
+        return frame
+
+    cleaned = frame.copy()
+    for column in cleaned.columns:
+        series = cleaned[column]
+        if isinstance(series.dtype, pd.api.extensions.ExtensionDtype):
+            if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+                target_dtype = (
+                    "float64"
+                    if series.isna().any() or pd.api.types.is_float_dtype(series)
+                    else "int64"
+                )
+                cleaned[column] = pd.to_numeric(series, errors="coerce").astype(target_dtype)
+            elif pd.api.types.is_bool_dtype(series):
+                cleaned[column] = pd.Series(
+                    [None if pd.isna(value) else bool(value) for value in series],
+                    index=cleaned.index,
+                    dtype=object,
+                )
+            else:
+                cleaned[column] = coerce_categorical_series(series)
+        elif series.dtype == object and series.isna().any():
+            cleaned[column] = pd.Series(
+                [None if pd.isna(value) else value for value in series],
+                index=cleaned.index,
+                dtype=object,
+            )
+    return cleaned
+
+
+def coerce_feature_columns(
+    frame: pd.DataFrame,
+    *,
+    numeric_columns: Sequence[str] = (),
+    categorical_columns: Sequence[str] = (),
+) -> pd.DataFrame:
+    """Align inference feature dtypes with the column roles seen during training."""
+    working = sanitize_frame(frame)
+    copied = False
+    for column in categorical_columns:
+        if column in working.columns:
+            if not copied:
+                working = working.copy()
+                copied = True
+            working[column] = coerce_categorical_series(working[column])
+    for column in numeric_columns:
+        if column in working.columns and not (
+            pd.api.types.is_numeric_dtype(working[column])
+            and not pd.api.types.is_bool_dtype(working[column])
+        ):
+            if not copied:
+                working = working.copy()
+                copied = True
+            working[column] = pd.to_numeric(working[column], errors="coerce").astype("float64")
+    return working
+
+
 def _parse_entry(name: str, spec: Any) -> dict[str, str]:
     if not isinstance(spec, Mapping):
         raise InvalidRequest(f"column override for {name} must be an object")
@@ -139,12 +216,7 @@ def apply_overrides(
             working[final] = converted
             summary["typed"][final] = "numeric"
         elif kind == "categorical":
-            series = working[final]
-            working[final] = pd.Series(
-                [None if pd.isna(value) else str(value) for value in series],
-                index=working.index,
-                dtype=object,
-            )
+            working[final] = coerce_categorical_series(working[final])
             summary["typed"][final] = "categorical"
 
     if resolved_target is not None and resolved_target not in working.columns:

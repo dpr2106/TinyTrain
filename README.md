@@ -13,7 +13,7 @@ the advanced options are the remaining frontend work.
 
 Measured outcomes:
 
-- 87 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
+- 93 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
   contract); Ruff, strict mypy (source), `tsc`, and the renderer/main/preload build are clean.
 - CSV import streams into Parquet in bounded chunks above 32 MB, promoting int→float and
   int→nullable dtypes without loading the whole file; inspect/preview read the Parquet cache.

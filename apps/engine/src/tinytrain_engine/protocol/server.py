@@ -178,6 +178,14 @@ def _validate_job_id(value: Any) -> str:
     return value
 
 
+def _reject_unknown_keys(
+    mapping: Mapping[str, Any], allowed: set[str], name: str
+) -> None:
+    extra = sorted({str(key) for key in mapping} - allowed)
+    if extra:
+        raise InvalidRequest(f"{name} has unsupported keys: {extra}")
+
+
 class Job:
     def __init__(
         self,
@@ -349,6 +357,13 @@ def _start_job(request_id: Any, params: dict[str, Any], kind: str) -> None:
 
     max_seconds: int | None = None
     if kind == "predict":
+        _reject_unknown_keys(
+            params,
+            {"jobId", "artifactPath", "dataset", "output", "columns", "cacheDir", "previewLimit"},
+            "params",
+        )
+        _reject_unknown_keys(dataset, {"path"}, "dataset")
+        _reject_unknown_keys(output, {"path", "dir"}, "output")
         artifact_path = _require_str(params, "artifactPath")
         preview_limit = (
             _optional_int(
@@ -367,16 +382,42 @@ def _start_job(request_id: Any, params: dict[str, Any], kind: str) -> None:
             "previewLimit": preview_limit,
         }
     else:
+        _reject_unknown_keys(
+            params,
+            {
+                "jobId",
+                "dataset",
+                "model",
+                "dropColumns",
+                "cacheDir",
+                "output",
+                "split",
+                "crossValidation",
+                "tuning",
+                "columns",
+                "classWeight",
+                "calibration",
+                "options",
+            },
+            "params",
+        )
+        _reject_unknown_keys(dataset, {"path", "target", "task"}, "dataset")
+        _reject_unknown_keys(output, {"dir"}, "output")
         target = _require_str(dataset, "target", "dataset")
         task = _optional_str(dataset, "task", "dataset") or "auto"
         model = _optional_str(params, "model")
         if model is None:
             raise InvalidRequest("params.model must be a non-empty string")
         split = _optional_dict(params, "split")
+        _reject_unknown_keys(split, {"testSize", "seed"}, "split")
         cross_validation = _optional_dict(params, "crossValidation")
+        _reject_unknown_keys(cross_validation, {"folds"}, "crossValidation")
         tuning = _optional_dict(params, "tuning")
+        _reject_unknown_keys(tuning, {"enabled", "iterations", "folds"}, "tuning")
         calibration = _optional_dict(params, "calibration")
+        _reject_unknown_keys(calibration, {"method", "folds"}, "calibration")
         options = _optional_dict(params, "options")
+        _reject_unknown_keys(options, {"maxSeconds"}, "options")
         max_seconds = _optional_int(
             options.get("maxSeconds"), "options.maxSeconds", minimum=1
         )
@@ -387,6 +428,8 @@ def _start_job(request_id: Any, params: dict[str, Any], kind: str) -> None:
                 isinstance(item, str) and item for item in raw_drop
             ):
                 raise InvalidRequest("dropColumns must be a list of non-empty strings")
+            if len(set(raw_drop)) != len(raw_drop):
+                raise InvalidRequest("dropColumns must not contain duplicates")
             drop_columns = list(raw_drop)
         class_weight = _optional_str(params, "classWeight") or "none"
 

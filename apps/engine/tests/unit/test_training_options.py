@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 
-from tinytrain_engine.errors import InvalidRequest
+from tinytrain_engine.errors import InsufficientData, InvalidRequest
 from tinytrain_engine.training.train import train_from_frame
 
 
@@ -105,6 +105,19 @@ def test_probability_calibration_is_applied() -> None:
     assert "brierScore" in result["metrics"]
     assert result["featureImportance"]
     assert len(result["featureImportance"]) == 5
+
+
+def test_regression_cv_rejects_under_four_training_rows() -> None:
+    small = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0], "y": [2.0, 4.0, 6.0, 8.0]})
+    with pytest.raises(InsufficientData):
+        train_from_frame(
+            small,
+            target="y",
+            task="regression",
+            model_id="ridge_regression",
+            test_size=0.25,
+            cv_folds=3,
+        )
 
 
 def test_progress_reports_tuning_and_each_cv_fold() -> None:

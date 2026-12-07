@@ -102,3 +102,25 @@ def test_predict_aligns_probabilities_when_stored_label_order_differs(
             assert entry["probabilities"][class_label] == pytest.approx(
                 float(direct_proba[row_index, class_index])
             )
+
+
+def test_predict_coerces_numeric_csv_column_to_string_for_categorical_feature(
+    tmp_path: Path,
+) -> None:
+    bundle_dir = tmp_path / "bundle"
+    train_df = pd.DataFrame(
+        {
+            "code": ["101", "102", "other"] * 10,
+            "y": ["no", "yes", "no"] * 10,
+        }
+    )
+    train_from_frame(
+        train_df,
+        target="y",
+        model_id="logistic_regression",
+        export_dir=bundle_dir,
+    )
+    bundle = load_bundle(bundle_dir)
+    as_strings = predict_frame(bundle, pd.DataFrame({"code": ["101", "102"]}))
+    as_ints = predict_frame(bundle, pd.DataFrame({"code": [101, 102]}))
+    assert as_ints["preview"] == as_strings["preview"]

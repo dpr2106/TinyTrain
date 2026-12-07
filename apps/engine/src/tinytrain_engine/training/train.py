@@ -26,7 +26,7 @@ from ..errors import InsufficientData, InvalidRequest
 from ..evaluation.metrics import classification_metrics, regression_metrics
 from ..models.registry import ModelSpec, resolve_model
 from ..preprocess.builders import build_preprocessor, split_feature_types
-from ..preprocess.columns import apply_overrides
+from ..preprocess.columns import apply_overrides, sanitize_frame
 
 ProgressCallback = Callable[[str, float, str], None]
 
@@ -65,9 +65,11 @@ def _make_splitter(
             StratifiedKFold(n_splits=effective, shuffle=True, random_state=seed),
             effective,
         )
-    effective = min(folds, int(len(y)))
+    effective = min(folds, int(len(y)) // 2)
     if effective < 2:
-        raise InsufficientData("cross-validation needs at least 2 rows")
+        raise InsufficientData(
+            "regression cross-validation needs at least 4 training rows"
+        )
     return KFold(n_splits=effective, shuffle=True, random_state=seed), effective
 
 
@@ -129,7 +131,7 @@ def _tune(
     scorer = get_scorer(scoring)
     splits = list(splitter.split(x_train, y_train))
     candidates = list(ParameterSampler(space, n_iter=n_iter, random_state=seed))
-    best_score = -math.inf
+    best_score: float | None = None
     best_params: dict[str, Any] = {}
     total = len(candidates)
 
@@ -148,8 +150,10 @@ def _tune(
                     scorer,
                 )
             )
+        if not scores or not all(math.isfinite(score) for score in scores):
+            continue
         mean_score = float(sum(scores) / len(scores))
-        if mean_score > best_score:
+        if math.isfinite(mean_score) and (best_score is None or mean_score > best_score):
             best_score = mean_score
             best_params = dict(params)
         report(
@@ -157,6 +161,9 @@ def _tune(
             0.35 + 0.2 * (index / total),
             f"candidate {index}/{total} score={mean_score:.4f}",
         )
+
+    if best_score is None:
+        raise InsufficientData("could not produce a finite validation score during tuning")
 
     tuned = clone(pipeline).set_params(**best_params)
     info = {
@@ -254,7 +261,9 @@ def train_from_frame(
     if target in requested:
         raise InvalidRequest("target cannot be in dropColumns")
 
-    working, resolved_target, override_summary = apply_overrides(frame, target, columns)
+    working, resolved_target, override_summary = apply_overrides(
+        sanitize_frame(frame), target, columns
+    )
     assert resolved_target is not None
 
     data = working.dropna(subset=[resolved_target]).reset_index(drop=True)

@@ -133,3 +133,9 @@ def test_sqlite_creates_filter_indexes(tmp_path: Path) -> None:
         "idx_runs_job_id",
         "idx_runs_created_at",
     }.issubset(indexes)
+
+
+def test_history_date_only_before_includes_same_day(tmp_path: Path) -> None:
+    record_run(_result(), _spec(), data_dir=tmp_path)
+    created_date = list_runs(data_dir=tmp_path)[0]["createdAt"][:10]
+    assert count_runs(data_dir=tmp_path, before=created_date) == 1

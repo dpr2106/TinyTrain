@@ -53,6 +53,18 @@ for column, kind in typed.items():
             dtype=object,
         )
 
+for column in artifact.get("categoricalColumns") or []:
+    if column in frame.columns:
+        series = frame[column]
+        frame[column] = pd.Series(
+            [None if pd.isna(value) else str(value) for value in series],
+            index=frame.index,
+            dtype=object,
+        )
+for column in artifact.get("numericColumns") or []:
+    if column in frame.columns:
+        frame[column] = pd.to_numeric(frame[column], errors="coerce").astype("float64")
+
 missing = [c for c in artifact["featureColumns"] if c not in frame.columns]
 if missing:
     raise SystemExit(f"missing required columns: {missing}")
@@ -159,6 +171,7 @@ def write_bundle(
         if result.get("task") == "classification" and pipeline_classes
         else result.get("labels")
     )
+    features_meta = result.get("features") or {}
 
     model_path = bundle_dir / "pipeline.joblib"
     joblib.dump(
@@ -166,6 +179,8 @@ def write_bundle(
             "formatVersion": BUNDLE_FORMAT_VERSION,
             "pipeline": pipeline,
             "featureColumns": feature_columns,
+            "numericColumns": list(features_meta.get("numeric") or []),
+            "categoricalColumns": list(features_meta.get("categorical") or []),
             "target": result.get("target"),
             "task": result.get("task"),
             "labels": bundle_labels,

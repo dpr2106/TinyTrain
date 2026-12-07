@@ -368,6 +368,28 @@ def test_server_rejects_invalid_request_shapes(tmp_path: Path, engine: Engine) -
     timeout_res = engine.wait_for(engine.send("training.start", bad_timeout), time.time() + 30)
     assert timeout_res["error"]["data"]["kind"] == "request.invalid"
 
+    unknown_nested = _request("job-bad-nested", _write_dataset(tmp_path))
+    unknown_nested["split"] = {"bogus": 1}
+    nested_res = engine.wait_for(engine.send("training.start", unknown_nested), time.time() + 30)
+    assert nested_res["error"]["data"]["kind"] == "request.invalid"
+
+    dup_drop = _request("job-dup-drop", _write_dataset(tmp_path))
+    dup_drop["dropColumns"] = ["x1", "x1"]
+    drop_res = engine.wait_for(engine.send("training.start", dup_drop), time.time() + 30)
+    assert drop_res["error"]["data"]["kind"] == "request.invalid"
+
+
+def test_codec_sanitizes_non_finite_floats() -> None:
+    import io
+    import math
+
+    from tinytrain_engine.protocol.codec import write_message
+
+    buffer = io.StringIO()
+    write_message({"r2": math.nan, "nested": [math.inf, -math.inf, 0.5]}, stream=buffer)
+    decoded = json.loads(buffer.getvalue())
+    assert decoded == {"r2": None, "nested": [None, None, 0.5]}
+
 
 def test_job_enforces_max_seconds_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tinytrain_engine.protocol import server

@@ -114,9 +114,13 @@ def regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]
         mape = None
     else:
         mape = float(mean_absolute_percentage_error(y_true_arr, y_pred_arr))
+    r2: float | None = None
+    if len(y_true_arr) >= 2:
+        value = float(r2_score(y_true_arr, y_pred_arr))
+        r2 = value if math.isfinite(value) else None
     return {
         "mae": float(mean_absolute_error(y_true_arr, y_pred_arr)),
         "rmse": math.sqrt(mse),
-        "r2": float(r2_score(y_true_arr, y_pred_arr)),
+        "r2": r2,
         "mape": mape,
     }

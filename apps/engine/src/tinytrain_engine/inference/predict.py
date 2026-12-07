@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InvalidRequest
-from ..preprocess.columns import apply_overrides
+from ..preprocess.columns import apply_overrides, coerce_feature_columns
 
 ProgressCallback = Callable[[str, float, str], None]
 
@@ -31,6 +31,8 @@ class Bundle:
     path: Path
     pipeline: Any
     feature_columns: list[str]
+    numeric_columns: list[str]
+    categorical_columns: list[str]
     task: str
     target: str | None
     labels: list[str]
@@ -78,6 +80,10 @@ def load_bundle(path: str | Path) -> Bundle:
         path=resolved,
         pipeline=pipeline,
         feature_columns=feature_columns,
+        numeric_columns=[str(column) for column in artifact.get("numericColumns") or []],
+        categorical_columns=[
+            str(column) for column in artifact.get("categoricalColumns") or []
+        ],
         task=task,
         target=str(artifact["target"]) if artifact.get("target") else None,
         labels=labels,
@@ -124,6 +130,12 @@ def predict_frame(
     missing = [name for name in bundle.feature_columns if name not in working.columns]
     if missing:
         raise InvalidRequest(f"missing required columns: {missing}")
+
+    working = coerce_feature_columns(
+        working,
+        numeric_columns=bundle.numeric_columns,
+        categorical_columns=bundle.categorical_columns,
+    )
 
     report("evaluating", 0.4, f"predicting {len(working)} rows")
     features = working[bundle.feature_columns]

@@ -69,3 +69,8 @@ def test_regression_metrics_known_values() -> None:
 def test_regression_mape_none_with_zero_target() -> None:
     metrics = regression_metrics(np.array([0.0, 1.0]), np.array([0.1, 1.1]))
     assert metrics["mape"] is None
+
+
+def test_regression_r2_is_none_for_single_sample() -> None:
+    metrics = regression_metrics(np.array([2.0]), np.array([2.5]))
+    assert metrics["r2"] is None

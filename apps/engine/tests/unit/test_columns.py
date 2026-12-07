@@ -106,3 +106,25 @@ def test_categorical_override_handles_missing_values() -> None:
     assert "city" in result["features"]["categorical"]
     assert "income" in result["features"]["categorical"]
     assert 0.0 <= result["metrics"]["accuracy"] <= 1.0
+
+
+def test_nullable_extension_dtypes_with_na_train_cleanly() -> None:
+    frame = pd.DataFrame(
+        {
+            "city": pd.Series(
+                ["north", "south", pd.NA, "north", "south", pd.NA] * 4,
+                dtype="string",
+            ),
+            "age": pd.Series(
+                [20, 30, pd.NA, 40, 50, pd.NA] * 4,
+                dtype="Int64",
+            ),
+            "vip": pd.Series(
+                [True, False, pd.NA, True, False, True] * 4,
+                dtype="boolean",
+            ),
+            "label": ["yes" if index % 2 else "no" for index in range(24)],
+        }
+    )
+    result = train_from_frame(frame, target="label", model_id="logistic_regression")
+    assert 0.0 <= result["metrics"]["accuracy"] <= 1.0

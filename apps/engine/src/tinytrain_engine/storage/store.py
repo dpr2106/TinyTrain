@@ -192,6 +192,8 @@ def _where(
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     values: list[Any] = []
+    if before and len(before) == 10 and before[4] == "-" and before[7] == "-":
+        before = f"{before}T23:59:59+00:00"
     for key, value in (
         ("task", task),
         ("model", model),
