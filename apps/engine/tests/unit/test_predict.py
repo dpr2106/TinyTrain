@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import joblib
@@ -90,6 +92,10 @@ def test_predict_aligns_probabilities_when_stored_label_order_differs(
     reversed_labels = list(reversed(original_labels))
     artifact["labels"] = reversed_labels
     joblib.dump(artifact, model_path)
+    manifest_path = bundle_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["bundleSha256"] = hashlib.sha256(model_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     inference = pd.DataFrame({"x1": [0.0, 50.0, 100.0], "city": ["north", "south", "north"]})
     bundle = load_bundle(bundle_dir)
@@ -124,3 +130,31 @@ def test_predict_coerces_numeric_csv_column_to_string_for_categorical_feature(
     as_strings = predict_frame(bundle, pd.DataFrame({"code": ["101", "102"]}))
     as_ints = predict_frame(bundle, pd.DataFrame({"code": [101, 102]}))
     assert as_ints["preview"] == as_strings["preview"]
+
+
+def test_load_bundle_rejects_tampered_checksum(tmp_path: Path) -> None:
+    bundle_dir = tmp_path / "bundle"
+    train_from_frame(_training_frame(), target="label", export_dir=bundle_dir)
+    manifest_path = bundle_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["bundleSha256"] = "0" * 64
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(InvalidRequest, match="SHA-256 mismatch"):
+        load_bundle(bundle_dir)
+
+
+def test_predict_reports_drift_warnings(tmp_path: Path) -> None:
+    bundle_dir = tmp_path / "bundle"
+    train_from_frame(_training_frame(), target="label", export_dir=bundle_dir)
+    bundle = load_bundle(bundle_dir)
+
+    drifted = pd.DataFrame(
+        {
+            "x1": [10000.0, 20000.0, None, None],
+            "city": ["mars", "venus", "mars", "venus"],
+        }
+    )
+    prediction = predict_frame(bundle, drifted)
+    codes = {warning["code"] for warning in prediction["warnings"]}
+    assert {"numeric_shift", "missingness_spike", "unseen_categories"}.issubset(codes)

@@ -105,6 +105,8 @@ def test_probability_calibration_is_applied() -> None:
     assert "brierScore" in result["metrics"]
     assert result["featureImportance"]
     assert len(result["featureImportance"]) == 5
+    assert result["permutationImportance"]
+    assert len(result["permutationImportance"]) == 5
 
 
 def test_regression_cv_rejects_under_four_training_rows() -> None:

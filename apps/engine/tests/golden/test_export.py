@@ -55,6 +55,8 @@ def test_export_bundle_and_predict(tmp_path: Path) -> None:
     assert manifest["target"] == "label"
     assert manifest["seed"] == 42
     assert "environment" in manifest
+    assert manifest["bundleSha256"]
+    assert manifest["featureBaseline"]
 
     artifact = joblib.load(artifacts["modelPath"])
     pipeline = artifact["pipeline"]
@@ -81,3 +83,5 @@ def test_export_bundle_and_predict(tmp_path: Path) -> None:
     report = Path(artifacts["reportPath"]).read_text(encoding="utf-8")
     assert "TinyTrain" in report
     assert "accuracy" in report.lower()
+    assert "<svg" in report
+    assert "SHA-256" in report

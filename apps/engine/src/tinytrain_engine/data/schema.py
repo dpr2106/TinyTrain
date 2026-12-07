@@ -12,8 +12,101 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 MAX_CLASSES = 20
+HIGH_CARDINALITY_THRESHOLD = 50
+HIGH_MISSING_RATE = 0.30
+IMBALANCE_RATIO = 5.0
 
 _TARGET_NAMES = ("target", "label", "class", "y", "outcome", "result", "species")
+
+
+def _dataset_warnings(
+    columns: list[dict[str, Any]],
+    rows: int,
+    *,
+    selected_target: str | None = None,
+    target_series: pd.Series | None = None,
+    inferred_tasks: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    if rows <= 0:
+        return warnings
+
+    for entry in columns:
+        name = str(entry["name"])
+        unique = int(entry["unique"])
+        missing = int(entry["missing"])
+        numeric = bool(entry["numeric"])
+        dtype = str(entry["dtype"])
+        is_target = selected_target is not None and name == selected_target
+
+        if unique <= 1:
+            warnings.append(
+                {
+                    "code": "constant_column",
+                    "column": name,
+                    "severity": "warning",
+                    "message": (
+                        f"Column '{name}' has <= 1 distinct non-missing value "
+                        "and will be dropped."
+                    ),
+                }
+            )
+        if not is_target and rows >= 20 and unique == rows and (not numeric or "int" in dtype):
+            warnings.append(
+                {
+                    "code": "suspected_id",
+                    "column": name,
+                    "severity": "warning",
+                    "message": (
+                        f"Column '{name}' has unique values per row "
+                        "and looks like an identifier."
+                    ),
+                }
+            )
+        if missing / rows >= HIGH_MISSING_RATE:
+            pct = int(round((missing / rows) * 100))
+            warnings.append(
+                {
+                    "code": "high_missingness",
+                    "column": name,
+                    "severity": "warning",
+                    "message": f"Column '{name}' is {pct}% missing ({missing}/{rows} rows).",
+                }
+            )
+        if not is_target and not numeric and unique > HIGH_CARDINALITY_THRESHOLD:
+            warnings.append(
+                {
+                    "code": "high_cardinality",
+                    "column": name,
+                    "severity": "info",
+                    "message": (
+                        f"Categorical column '{name}' has {unique} categories "
+                        f"(top {HIGH_CARDINALITY_THRESHOLD} encoded)."
+                    ),
+                }
+            )
+
+    if (
+        selected_target is not None
+        and target_series is not None
+        and (inferred_tasks or {}).get(selected_target) == "classification"
+    ):
+        counts = target_series.dropna().astype(str).value_counts()
+        if len(counts) >= 2 and int(counts.iloc[-1]) > 0:
+            ratio = float(counts.iloc[0] / counts.iloc[-1])
+            if ratio >= IMBALANCE_RATIO:
+                warnings.append(
+                    {
+                        "code": "class_imbalance",
+                        "column": selected_target,
+                        "severity": "info",
+                        "message": (
+                            f"Target '{selected_target}' is imbalanced ({ratio:.1f}:1 "
+                            "majority-to-minority ratio); consider balanced class weights."
+                        ),
+                    }
+                )
+    return warnings
 
 
 def infer_task(target: pd.Series, max_classes: int = MAX_CLASSES) -> str:
@@ -119,8 +212,19 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
             if task is not None:
                 inferred[candidate] = task
 
+    active_target = target if target and target in frame.columns else suggested
+    target_series = frame[active_target] if active_target else None
+    rows = int(len(frame))
+    warnings = _dataset_warnings(
+        columns,
+        rows,
+        selected_target=active_target,
+        target_series=target_series,
+        inferred_tasks=inferred,
+    )
+
     return {
-        "rows": int(len(frame)),
+        "rows": rows,
         "columnCount": len(columns),
         "columns": columns,
         "suggestedTarget": suggested,
@@ -128,6 +232,7 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
         "missingCells": int(frame.isna().sum().sum()),
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+        "warnings": warnings,
     }
 
 
@@ -160,8 +265,23 @@ def profile_parquet(parquet_path: str | Path, target: str | None = None) -> dict
             if task is not None:
                 inferred[candidate] = str(task)
 
+    active_target = target if target and target in lookup else suggested
+    target_series = (
+        pd.read_parquet(path, columns=[active_target])[active_target]
+        if active_target and inferred.get(active_target) == "classification"
+        else None
+    )
+    rows = int(metadata.metadata.num_rows)
+    warnings = _dataset_warnings(
+        columns,
+        rows,
+        selected_target=active_target,
+        target_series=target_series,
+        inferred_tasks=inferred,
+    )
+
     return {
-        "rows": int(metadata.metadata.num_rows),
+        "rows": rows,
         "columnCount": len(columns),
         "columns": columns,
         "suggestedTarget": suggested,
@@ -169,6 +289,7 @@ def profile_parquet(parquet_path: str | Path, target: str | None = None) -> dict
         "missingCells": sum(int(entry["missing"]) for entry in columns),
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+        "warnings": warnings,
     }
 
 

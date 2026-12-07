@@ -35,6 +35,9 @@ def test_classification_roc_auc_respects_label_order() -> None:
     assert metrics["rocAuc"] == pytest.approx(1.0)
     assert metrics["logLoss"] < 0.2
     assert metrics["brierScore"] < 0.02
+    assert "rocCurve" in metrics
+    assert "perClass" in metrics
+    assert metrics["perClass"]["yes"]["f1"] == 1.0
 
 
 def test_classification_roc_auc_multiclass() -> None:
@@ -74,3 +77,4 @@ def test_regression_mape_none_with_zero_target() -> None:
 def test_regression_r2_is_none_for_single_sample() -> None:
     metrics = regression_metrics(np.array([2.0]), np.array([2.5]))
     assert metrics["r2"] is None
+    assert metrics["residualQuantiles"]["median"] == pytest.approx(-0.5)

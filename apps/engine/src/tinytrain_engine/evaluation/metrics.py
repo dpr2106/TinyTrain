@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 import numpy as np
+from sklearn.calibration import calibration_curve
 from sklearn.metrics import (
     accuracy_score,
     balanced_accuracy_score,
@@ -14,10 +15,12 @@ from sklearn.metrics import (
     log_loss,
     mean_absolute_error,
     mean_absolute_percentage_error,
+    precision_recall_fscore_support,
     precision_score,
     r2_score,
     recall_score,
     roc_auc_score,
+    roc_curve,
 )
 
 
@@ -64,6 +67,25 @@ def classification_metrics(
                     if len(present) == 2 and present.issubset({neg_label, pos_label}):
                         y_binary = (truth_str == pos_label).astype(int)
                         result["rocAuc"] = float(roc_auc_score(y_binary, aligned_proba[:, 1]))
+                        fpr, tpr, _ = roc_curve(y_binary, aligned_proba[:, 1])
+                        if len(fpr) > 25:
+                            indices = np.linspace(0, len(fpr) - 1, 25, dtype=int)
+                            fpr = fpr[indices]
+                            tpr = tpr[indices]
+                        result["rocCurve"] = {
+                            "fpr": [float(value) for value in fpr],
+                            "tpr": [float(value) for value in tpr],
+                        }
+                        if len(y_binary) >= 4:
+                            mean_pred, frac_pos = calibration_curve(
+                                y_binary,
+                                aligned_proba[:, 1],
+                                n_bins=min(5, len(y_binary)),
+                            )
+                            result["calibrationCurve"] = {
+                                "meanPredicted": [float(value) for value in mean_pred],
+                                "fractionPositive": [float(value) for value in frac_pos],
+                            }
                 else:
                     result["rocAuc"] = float(roc_auc_score(y_true, aligned_proba[:, 1]))
             except ValueError:
@@ -102,6 +124,20 @@ def classification_metrics(
             "labels": [str(label) for label in labels],
             "matrix": matrix.astype(int).tolist(),
         }
+        p_cls, r_cls, f_cls, s_cls = precision_recall_fscore_support(
+            y_true_eval, y_pred_eval, labels=labels, zero_division=0
+        )
+        result["perClass"] = {
+            str(label): {
+                "precision": float(precision),
+                "recall": float(recall),
+                "f1": float(f1),
+                "support": int(support),
+            }
+            for label, precision, recall, f1, support in zip(
+                labels, p_cls, r_cls, f_cls, s_cls, strict=False
+            )
+        }
     return result
 
 
@@ -118,9 +154,24 @@ def regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]
     if len(y_true_arr) >= 2:
         value = float(r2_score(y_true_arr, y_pred_arr))
         r2 = value if math.isfinite(value) else None
+    residuals = y_true_arr - y_pred_arr
+    quantiles: dict[str, float] | None = None
+    if len(residuals) > 0:
+        q_vals = np.percentile(residuals, [10, 25, 50, 75, 90])
+        quantiles = {
+            "min": float(np.min(residuals)),
+            "p10": float(q_vals[0]),
+            "p25": float(q_vals[1]),
+            "median": float(q_vals[2]),
+            "p75": float(q_vals[3]),
+            "p90": float(q_vals[4]),
+            "max": float(np.max(residuals)),
+            "std": float(np.std(residuals)),
+        }
     return {
         "mae": float(mean_absolute_error(y_true_arr, y_pred_arr)),
         "rmse": math.sqrt(mse),
         "r2": r2,
         "mape": mape,
+        "residualQuantiles": quantiles,
     }

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +40,44 @@ class Bundle:
     labels: list[str]
     class_labels: list[str]
     column_overrides: dict[str, Any]
+    feature_baseline: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sha256: str | None = None
 
 
-def load_bundle(path: str | Path) -> Bundle:
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_bundle(path: str | Path, *, verify_integrity: bool = True) -> Bundle:
     resolved = Path(path)
     if resolved.is_dir():
         resolved = resolved / "pipeline.joblib"
     if not resolved.exists():
         raise InvalidRequest(f"bundle model not found: {resolved}")
+
+    feature_baseline: dict[str, dict[str, Any]] = {}
+    actual_sha256 = _sha256(resolved)
+    manifest_path = resolved.parent / "manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            raise InvalidRequest(f"could not read bundle manifest: {exc}") from exc
+        if isinstance(manifest, dict):
+            expected_sha = manifest.get("bundleSha256")
+            if verify_integrity and isinstance(expected_sha, str) and expected_sha:
+                if actual_sha256 != expected_sha:
+                    raise InvalidRequest(
+                        "bundle integrity check failed: pipeline.joblib SHA-256 mismatch"
+                    )
+            raw_baseline = manifest.get("featureBaseline")
+            if isinstance(raw_baseline, dict):
+                feature_baseline = dict(raw_baseline)
+
     try:
         artifact = joblib.load(resolved)
     except Exception as exc:  # noqa: BLE001 - surface as a typed request error
@@ -89,7 +121,101 @@ def load_bundle(path: str | Path) -> Bundle:
         labels=labels,
         class_labels=class_labels,
         column_overrides=dict(artifact.get("columnOverrides") or {}),
+        feature_baseline=feature_baseline,
+        sha256=actual_sha256,
     )
+
+
+def _drift_warnings(
+    features: pd.DataFrame, bundle: Bundle
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    if not bundle.feature_baseline or features.empty:
+        return warnings
+
+    rows = max(1, int(len(features)))
+    for column in bundle.feature_columns:
+        stats = bundle.feature_baseline.get(column)
+        if not isinstance(stats, dict) or column not in features.columns:
+            continue
+        series = features[column]
+        missing_rate = float(series.isna().sum() / rows)
+        train_missing = float(stats.get("missingRate", 0.0))
+        if missing_rate > max(0.25, train_missing + 0.15):
+            warnings.append(
+                {
+                    "code": "missingness_spike",
+                    "column": column,
+                    "severity": "warning",
+                    "message": (
+                        f"Column '{column}' missing rate rose from "
+                        f"{train_missing:.0%} to {missing_rate:.0%}."
+                    ),
+                }
+            )
+
+        if stats.get("kind") == "numeric":
+            numeric = pd.to_numeric(series, errors="coerce").dropna()
+            if numeric.empty:
+                continue
+            train_min = stats.get("min")
+            train_max = stats.get("max")
+            train_mean = stats.get("mean")
+            train_std = stats.get("std")
+            val_min = float(numeric.min())
+            val_max = float(numeric.max())
+            val_mean = float(numeric.mean())
+            if (
+                isinstance(train_std, int | float)
+                and isinstance(train_mean, int | float)
+                and float(train_std) > 0
+                and abs(val_mean - float(train_mean)) > 3.0 * float(train_std)
+            ):
+                warnings.append(
+                    {
+                        "code": "numeric_shift",
+                        "column": column,
+                        "severity": "warning",
+                        "message": (
+                            f"Column '{column}' mean shifted significantly from "
+                            f"training ({float(train_mean):.3g} -> {val_mean:.3g})."
+                        ),
+                    }
+                )
+            elif (
+                isinstance(train_min, int | float)
+                and isinstance(train_max, int | float)
+                and (val_min < float(train_min) or val_max > float(train_max))
+            ):
+                warnings.append(
+                    {
+                        "code": "out_of_range",
+                        "column": column,
+                        "severity": "info",
+                        "message": (
+                            f"Column '{column}' contains values outside the training range "
+                            f"[{float(train_min):.3g}, {float(train_max):.3g}]."
+                        ),
+                    }
+                )
+        elif stats.get("kind") == "categorical":
+            known = {str(item) for item in stats.get("categories") or []}
+            valid = series.dropna().astype(str)
+            if known and not valid.empty:
+                unseen_rate = float((~valid.isin(known)).mean())
+                if unseen_rate >= 0.10:
+                    warnings.append(
+                        {
+                            "code": "unseen_categories",
+                            "column": column,
+                            "severity": "warning" if unseen_rate >= 0.25 else "info",
+                            "message": (
+                                f"Column '{column}' has {unseen_rate:.0%} unseen categories "
+                                "not present in training."
+                            ),
+                        }
+                    )
+    return warnings
 
 
 def _scalar(value: Any) -> Any:
@@ -139,6 +265,7 @@ def predict_frame(
 
     report("evaluating", 0.4, f"predicting {len(working)} rows")
     features = working[bundle.feature_columns]
+    drift_warnings = _drift_warnings(features, bundle)
     predictions = bundle.pipeline.predict(features)
     probabilities: np.ndarray | None = None
     if bundle.task == "classification" and hasattr(bundle.pipeline, "predict_proba"):
@@ -188,4 +315,5 @@ def predict_frame(
         "preview": preview,
         "truncated": rows > len(preview),
         "outputPath": str(written) if written is not None else None,
+        "warnings": drift_warnings,
     }

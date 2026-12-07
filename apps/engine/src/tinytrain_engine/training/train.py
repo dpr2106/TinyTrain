@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import get_scorer
 from sklearn.model_selection import (
     KFold,
@@ -36,6 +37,8 @@ DEFAULT_TUNE_ITERATIONS = 12
 DEFAULT_TUNE_FOLDS = 3
 MAX_TUNE_ITERATIONS = 200
 MAX_FOLDS = 20
+MAX_PERMUTATION_ROWS = 2000
+PERMUTATION_REPEATS = 5
 
 CLASS_WEIGHT_VALUES = {"none", "balanced"}
 CALIBRATION_VALUES = {"none", "sigmoid", "isotonic"}
@@ -207,6 +210,80 @@ def _feature_importance(pipeline: Any, feature_names: list[str]) -> list[dict[st
     pairs = zip(feature_names, importances.tolist(), strict=False)
     ranked = sorted(pairs, key=lambda item: float(item[1]), reverse=True)
     return [{"feature": name, "importance": float(value)} for name, value in ranked]
+
+
+def _permutation_importance(
+    pipeline: Any,
+    x_test: pd.DataFrame,
+    y_test: pd.Series,
+    *,
+    scoring: str,
+    seed: int,
+) -> list[dict[str, Any]] | None:
+    if len(x_test) < 2 or x_test.shape[1] == 0:
+        return None
+    eval_x = x_test
+    eval_y = y_test
+    if len(eval_x) > MAX_PERMUTATION_ROWS:
+        sampled = eval_x.sample(n=MAX_PERMUTATION_ROWS, random_state=seed)
+        eval_x = sampled
+        eval_y = eval_y.loc[sampled.index]
+    perm = permutation_importance(
+        pipeline,
+        eval_x,
+        eval_y,
+        scoring=scoring,
+        n_repeats=PERMUTATION_REPEATS,
+        random_state=seed,
+        n_jobs=1,
+    )
+    entries: list[dict[str, Any]] = [
+        {
+            "feature": str(name),
+            "importance": float(mean) if math.isfinite(float(mean)) else 0.0,
+            "std": float(std) if math.isfinite(float(std)) else 0.0,
+        }
+        for name, mean, std in zip(
+            eval_x.columns, perm.importances_mean, perm.importances_std, strict=False
+        )
+    ]
+    entries.sort(key=lambda item: float(item["importance"]), reverse=True)
+    return entries
+
+
+def _feature_baseline(
+    x_train: pd.DataFrame, numeric: list[str], categorical: list[str]
+) -> dict[str, dict[str, Any]]:
+    baseline: dict[str, dict[str, Any]] = {}
+    rows = max(1, int(len(x_train)))
+    for column in numeric:
+        series = pd.to_numeric(x_train[column], errors="coerce")
+        valid = series.dropna()
+        entry: dict[str, Any] = {
+            "kind": "numeric",
+            "missingRate": float(series.isna().sum() / rows),
+        }
+        if not valid.empty:
+            mean = float(valid.mean())
+            std = float(valid.std(ddof=0))
+            entry.update(
+                {
+                    "min": float(valid.min()),
+                    "max": float(valid.max()),
+                    "mean": mean if math.isfinite(mean) else 0.0,
+                    "std": std if math.isfinite(std) else 0.0,
+                }
+            )
+        baseline[str(column)] = entry
+    for column in categorical:
+        series = x_train[column]
+        valid = series.dropna().astype(str)
+        baseline[str(column)] = {
+            "kind": "categorical",
+            "missingRate": float(series.isna().sum() / rows),
+            "categories": sorted(valid.unique().tolist())[:50],
+        }
+    return baseline
 
 
 def train_from_frame(
@@ -437,6 +514,11 @@ def train_from_frame(
         feature_names = [str(column) for column in x_train.columns]
 
     importance = _feature_importance(pipeline, feature_names)
+    report("evaluating", 0.9, "computing held-out permutation importance")
+    perm_importance = _permutation_importance(
+        pipeline, x_test, y_test, scoring=scoring, seed=seed
+    )
+    baseline = _feature_baseline(x_train, numeric, categorical)
     labels = (
         [str(label) for label in pipeline.classes_]
         if resolved_task == "classification"
@@ -464,6 +546,7 @@ def train_from_frame(
         "metrics": metrics,
         "labels": labels,
         "featureImportance": importance,
+        "permutationImportance": perm_importance,
         "timingMs": int((perf_counter() - started) * 1000),
     }
 
@@ -492,6 +575,7 @@ def train_from_frame(
             column_summary=override_summary,
             class_weight=class_weight,
             calibration=calibration_info,
+            feature_baseline=baseline,
         )
 
     report("done", 1.0, "training complete")
