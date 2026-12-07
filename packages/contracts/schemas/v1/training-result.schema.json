@@ -110,6 +110,19 @@
         }
       }
     },
+    "permutationImportance": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "importance", "std"],
+        "properties": {
+          "feature": { "type": "string" },
+          "importance": { "type": "number" },
+          "std": { "type": "number" }
+        }
+      }
+    },
     "timingMs": { "type": "integer", "minimum": 0 }
   }
 }

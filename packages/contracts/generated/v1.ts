@@ -27,6 +27,12 @@ export interface DatasetProfile {
   numericColumns: number
   categoricalColumns: number
   parquetPath: string
+  warnings?: ({
+    code: string
+    column?: string | null
+    severity: "info" | "warning"
+    message: string
+  })[]
 }
 
 export interface ProtocolError {
@@ -90,6 +96,12 @@ export interface PredictionResult {
   truncated?: boolean
   outputPath?: string | null
   parquetPath?: string
+  warnings?: ({
+    code: string
+    column?: string | null
+    severity: "info" | "warning"
+    message: string
+  })[]
   [key: string]: unknown
 }
 
@@ -205,6 +217,11 @@ export interface TrainingResult {
   featureImportance?: ({
     feature: string
     importance: number
+  })[] | null
+  permutationImportance?: ({
+    feature: string
+    importance: number
+    std: number
   })[] | null
   timingMs?: number
   [key: string]: unknown

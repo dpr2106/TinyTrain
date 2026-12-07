@@ -23,6 +23,13 @@ export interface DatasetColumn {
   inferredTask: InferredTask | null
 }
 
+export interface DataWarning {
+  code: string
+  column?: string | null
+  severity: 'info' | 'warning'
+  message: string
+}
+
 export interface DatasetProfile {
   rows: number
   columnCount: number
@@ -33,6 +40,7 @@ export interface DatasetProfile {
   numericColumns: number
   categoricalColumns: number
   parquetPath: string
+  warnings?: DataWarning[]
 }
 
 export type PreviewCell = string | number | boolean | null
