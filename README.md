@@ -6,14 +6,15 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M5 — feature-complete V1 backend: complete (2026-12-07).** The engine now covers the whole V1
-loop: streaming CSV ingest, column overrides, class weights, probability calibration, CV/tuning,
-in-app bundle inference, run-history management, and generated contracts. Desktop UI controls for
-the advanced options are the remaining frontend work.
+**M6 — production-hardened V1 backend: complete (2026-12-07).** The engine now covers the whole V1
+loop plus reliability diagnostics: streaming CSV ingest, dataset health/leakage warnings, column
+overrides, class weights, probability calibration, CV/tuning, held-out permutation importance,
+SHA-256 bundle verification, distribution drift checks, run-history management, and generated
+contracts. Desktop UI controls for the advanced options are the remaining frontend work.
 
 Measured outcomes:
 
-- 93 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
+- 96 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
   contract); Ruff, strict mypy (source), `tsc`, and the renderer/main/preload build are clean.
 - CSV import streams into Parquet in bounded chunks above 32 MB, promoting int→float and
   int→nullable dtypes without loading the whole file; inspect/preview read the Parquet cache.
@@ -21,11 +22,14 @@ Measured outcomes:
   overrides are validated, persisted in the bundle, and re-applied during prediction.
 - Training supports `classWeight` (`balanced`) for logistic/RF/HGB classifiers and
   `calibration` (`sigmoid`/`isotonic`) with cross-validated calibration; metrics add `brierScore`.
-- Training results carry `crossValidation` and `tuning`; tuning uses per-model randomized search on
-  the training split only. Progress reports granular `tuning` and per-fold `cross_validation`
-  phases.
+- Training results carry `crossValidation`, `tuning`, `permutationImportance` (held-out), and
+  rich diagnostics (per-class metrics, ROC/calibration curves, residual quantiles); progress reports
+  granular `tuning` and per-fold `cross_validation` phases.
+- Bundles record SHA-256 digests (`manifest.json`), training feature baselines, and a self-contained
+  inline-SVG HTML report; `load_bundle` verifies SHA-256 integrity before loading.
 - In-app inference: `prediction.start` / `prediction.cancel` load a saved bundle, select stored
-  features, re-apply column overrides, and return preview probabilities plus an optional CSV.
+  features, coerce training feature dtypes, check for missingness/numeric/category drift, and
+  return preview probabilities plus an optional CSV.
 - Run history supports filters (task/model/job/time), pagination, totals, delete, and JSON/CSV
   export through RPC and CLI; storage failures never fail training.
 - Contracts are generated from JSON Schema into `packages/contracts/generated/v1.ts`; CI fails on
