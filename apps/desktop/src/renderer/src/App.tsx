@@ -235,6 +235,16 @@ function formatCell(value: PreviewCell | undefined): string {
   return String(value)
 }
 
+function pct(value: unknown): string {
+  const numeric = asNumber(value)
+  return numeric === null ? '—' : `${(numeric * 100).toFixed(1)}%`
+}
+
+function fixed(value: unknown, digits = 3): string {
+  const numeric = asNumber(value)
+  return numeric === null ? '—' : numeric.toFixed(digits)
+}
+
 function friendlyError(info: EngineErrorInfo): string {
   switch (info.kind) {
     case 'dataset.not_found':
@@ -405,6 +415,40 @@ function Gauge({ value, label }: { value: number; label: string }): JSX.Element 
         <span className="gauge-label">{label}</span>
       </div>
     </div>
+  )
+}
+
+function toPoints(xs: unknown[], ys: unknown[], invertY = false): Array<[number, number]> {
+  const points: Array<[number, number]> = []
+  const length = Math.min(xs.length, ys.length)
+  for (let index = 0; index < length; index += 1) {
+    const x = asNumber(xs[index])
+    const y = asNumber(ys[index])
+    if (x === null || y === null) {
+      continue
+    }
+    const clampedX = Math.max(0, Math.min(1, x))
+    const clampedY = Math.max(0, Math.min(1, y))
+    points.push([clampedX * 100, (invertY ? 1 - clampedY : clampedY) * 100])
+  }
+  return points
+}
+
+function PathChart({
+  points,
+  diagonal
+}: {
+  points: Array<[number, number]>
+  diagonal?: boolean
+}): JSX.Element {
+  const path = points
+    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`)
+    .join(' ')
+  return (
+    <svg viewBox="0 0 100 100" className="curve-chart" aria-hidden="true">
+      {diagonal && <line x1={0} y1={100} x2={100} y2={0} className="curve-diagonal" />}
+      {path && <path d={path} className="curve-line" />}
+    </svg>
   )
 }
 
@@ -906,6 +950,36 @@ export default function App(): JSX.Element {
   const calibrationMethod =
     appliedCalibration && typeof appliedCalibration['method'] === 'string'
       ? String(appliedCalibration['method'])
+      : null
+
+  const rocCurve =
+    metrics?.['rocCurve'] && typeof metrics['rocCurve'] === 'object'
+      ? (metrics['rocCurve'] as { fpr?: unknown[]; tpr?: unknown[] })
+      : null
+  const rocPoints =
+    rocCurve && Array.isArray(rocCurve.fpr) && Array.isArray(rocCurve.tpr)
+      ? toPoints(rocCurve.fpr, rocCurve.tpr, true)
+      : []
+  const calibrationCurve =
+    metrics?.['calibrationCurve'] && typeof metrics['calibrationCurve'] === 'object'
+      ? (metrics['calibrationCurve'] as {
+          meanPredicted?: unknown[]
+          fractionPositive?: unknown[]
+        })
+      : null
+  const calibrationPoints =
+    calibrationCurve &&
+    Array.isArray(calibrationCurve.meanPredicted) &&
+    Array.isArray(calibrationCurve.fractionPositive)
+      ? toPoints(calibrationCurve.meanPredicted, calibrationCurve.fractionPositive, true)
+      : []
+  const perClass =
+    metrics?.['perClass'] && typeof metrics['perClass'] === 'object'
+      ? (metrics['perClass'] as Record<string, Json>)
+      : null
+  const residualQuantiles =
+    metrics?.['residualQuantiles'] && typeof metrics['residualQuantiles'] === 'object'
+      ? (metrics['residualQuantiles'] as Json)
       : null
   const bundleDir =
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
@@ -1986,6 +2060,112 @@ export default function App(): JSX.Element {
                     )
                   )}
                 </div>
+
+                {isRegression && residualQuantiles && (
+                  <motion.div
+                    className="residuals"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.1 }}
+                  >
+                    <h3 className="subhead">
+                      <TrendingUp size={14} /> Residual distribution
+                    </h3>
+                    <div className="diag-grid">
+                      {(
+                        [
+                          ['min', 'Min'],
+                          ['p10', 'P10'],
+                          ['p25', 'P25'],
+                          ['median', 'Median'],
+                          ['p75', 'P75'],
+                          ['p90', 'P90'],
+                          ['max', 'Max'],
+                          ['std', 'Std']
+                        ] as Array<[string, string]>
+                      ).map(([key, label]) => (
+                        <div className="diag-item" key={key}>
+                          <span className="diag-label">{label}</span>
+                          <strong className="diag-value">
+                            {fixed(residualQuantiles[key])}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+
+                {!isRegression && (rocPoints.length > 0 || calibrationPoints.length > 0) && (
+                  <motion.div
+                    className="curves"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.1 }}
+                  >
+                    <div className="curve-grid">
+                      {rocPoints.length > 0 && (
+                        <div className="curve-panel">
+                          <h3 className="subhead">
+                            <ChartColumn size={14} /> ROC curve
+                          </h3>
+                          <PathChart points={rocPoints} diagonal />
+                          <span className="curve-caption">
+                            AUC {fixed(metrics?.['rocAuc'])}
+                          </span>
+                        </div>
+                      )}
+                      {calibrationPoints.length > 0 && (
+                        <div className="curve-panel">
+                          <h3 className="subhead">
+                            <Target size={14} /> Calibration
+                          </h3>
+                          <PathChart points={calibrationPoints} diagonal />
+                          <span className="curve-caption">observed vs predicted</span>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+
+                {!isRegression && perClass && Object.keys(perClass).length > 0 && (
+                  <motion.div
+                    className="per-class"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.1 }}
+                  >
+                    <h3 className="subhead">
+                      <Layers size={14} /> Per-class performance
+                    </h3>
+                    <div className="preview-scroll class-scroll">
+                      <table className="preview-table class-table">
+                        <thead>
+                          <tr>
+                            <th>Class</th>
+                            <th>Precision</th>
+                            <th>Recall</th>
+                            <th>F1</th>
+                            <th>Support</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(perClass).map(([label, values]) => {
+                            const row = values as Json
+                            return (
+                              <tr key={label}>
+                                <td className="history-model">{label}</td>
+                                <td>{pct(row['precision'])}</td>
+                                <td>{pct(row['recall'])}</td>
+                                <td>{pct(row['f1'])}</td>
+                                <td>{String(row['support'] ?? '—')}</td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </motion.div>
+                )}
 
                 {(crossValidation ||
                   tuning ||

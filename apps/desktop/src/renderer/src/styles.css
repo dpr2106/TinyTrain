@@ -2084,6 +2084,76 @@ select.text-input {
   margin-top: 18px;
 }
 
+.residuals,
+.curves,
+.per-class {
+  margin-top: 18px;
+}
+
+.curve-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.curve-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(160, 190, 235, 0.14);
+  border-radius: 12px;
+  background: rgba(20, 30, 50, 0.4);
+}
+
+.curve-panel .subhead {
+  align-self: flex-start;
+  margin: 0;
+}
+
+.curve-chart {
+  width: 100%;
+  max-width: 180px;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 25% 100%,
+    linear-gradient(to top, rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 100% 25%,
+    rgba(8, 13, 24, 0.6);
+}
+
+.curve-diagonal {
+  stroke: rgba(148, 163, 184, 0.32);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.curve-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.curve-caption {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.class-scroll {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.class-table th,
+.class-table td {
+  max-width: 240px;
+}
+
 .diag-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
