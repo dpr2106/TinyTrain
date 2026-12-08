@@ -17,6 +17,7 @@ import type {
   InspectResponse,
   PathChoice,
   PredictOptions,
+  SaveDialogOptions,
   PredictResponse,
   PredictionResultPayload,
   PreviewResponse,
@@ -379,6 +380,44 @@ app.whenReady().then(() => {
     const selected = result.filePaths[0]
     return result.canceled || !selected ? { canceled: true } : { canceled: false, path: selected }
   })
+
+  ipcMain.handle('dialog:chooseBundle', async (): Promise<PathChoice> => {
+    if (!mainWindow) {
+      return { canceled: true }
+    }
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a model bundle folder',
+      buttonLabel: 'Open bundle',
+      properties: ['openDirectory']
+    })
+    const selected = result.filePaths[0]
+    return result.canceled || !selected ? { canceled: true } : { canceled: false, path: selected }
+  })
+
+  ipcMain.handle(
+    'dialog:chooseSave',
+    async (_event, value: unknown): Promise<PathChoice> => {
+      if (!mainWindow) {
+        return { canceled: true }
+      }
+      const input =
+        value && typeof value === 'object' ? (value as SaveDialogOptions) : {}
+      const options: Electron.SaveDialogOptions = {
+        title: input.title ?? 'Save file',
+        buttonLabel: 'Save'
+      }
+      if (typeof input.defaultPath === 'string' && input.defaultPath) {
+        options.defaultPath = input.defaultPath
+      }
+      if (Array.isArray(input.filters) && input.filters.length > 0) {
+        options.filters = input.filters
+      }
+      const result = await dialog.showSaveDialog(mainWindow, options)
+      return result.canceled || !result.filePath
+        ? { canceled: true }
+        : { canceled: false, path: result.filePath }
+    }
+  )
 
   ipcMain.handle('shell:openPath', async (_event, path: unknown): Promise<string> => {
     if (typeof path !== 'string' || !path) {

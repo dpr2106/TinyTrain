@@ -113,6 +113,12 @@ export interface PathChoice {
   path?: string
 }
 
+export interface SaveDialogOptions {
+  title?: string
+  defaultPath?: string
+  filters?: Array<{ name: string; extensions: string[] }>
+}
+
 export interface HistoryFilters {
   task?: 'classification' | 'regression'
   model?: string

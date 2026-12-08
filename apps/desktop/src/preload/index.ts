@@ -12,6 +12,7 @@ import type {
   PredictOptions,
   PredictResponse,
   PreviewResponse,
+  SaveDialogOptions,
   TrainOptions,
   TrainResponse
 } from '../shared/types'
@@ -38,6 +39,9 @@ const api = {
   sampleDatasetPath: (): Promise<string> => ipcRenderer.invoke('dataset:samplePath'),
   chooseDirectory: (): Promise<PathChoice> =>
     ipcRenderer.invoke('dialog:chooseDirectory'),
+  chooseBundle: (): Promise<PathChoice> => ipcRenderer.invoke('dialog:chooseBundle'),
+  chooseSave: (options?: SaveDialogOptions): Promise<PathChoice> =>
+    ipcRenderer.invoke('dialog:chooseSave', options),
   openPath: (path: string): Promise<string> => ipcRenderer.invoke('shell:openPath', path),
   showItemInFolder: (path: string): Promise<void> =>
     ipcRenderer.invoke('shell:showItemInFolder', path),

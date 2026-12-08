@@ -7,6 +7,7 @@ import {
 } from 'framer-motion'
 import {
   BadgeCheck,
+  AlertTriangle,
   Boxes,
   BrainCircuit,
   ChartColumn,
@@ -22,6 +23,7 @@ import {
   FolderDown,
   FolderOpen,
   Hash,
+  History,
   Info,
   Layers,
   LayoutGrid,
@@ -61,6 +63,7 @@ import {
 } from 'react'
 
 import type {
+  ColumnOverride,
   DatasetPreview,
   DatasetProfile,
   EngineErrorInfo,
@@ -68,9 +71,14 @@ import type {
   Task
 } from '../../shared/types'
 import ParticleField from './ParticleField'
+import PredictPanel from './PredictPanel'
+import HistoryPanel from './HistoryPanel'
 
 type Json = Record<string, any>
 type InferredTask = 'classification' | 'regression'
+type AppView = 'train' | 'predict' | 'history'
+type ClassWeight = 'none' | 'balanced'
+type Calibration = 'none' | 'sigmoid' | 'isotonic'
 
 interface ProgressState {
   phase: string
@@ -81,6 +89,7 @@ interface ProgressState {
 interface FeatureImportance {
   feature: string
   importance: number
+  std?: number
 }
 
 interface ModelMeta {
@@ -452,6 +461,7 @@ function StepRail({ stage }: { stage: 1 | 2 | 3 }): JSX.Element {
 
 export default function App(): JSX.Element {
   const reduceMotion = useReducedMotion()
+  const [view, setView] = useState<AppView>('train')
   const [status, setStatus] = useState<Json | null>(null)
   const [handshake, setHandshake] = useState<Json | null>(null)
   const [models, setModels] = useState<string[]>([])
@@ -469,6 +479,19 @@ export default function App(): JSX.Element {
 
   const [exportEnabled, setExportEnabled] = useState(false)
   const [exportDir, setExportDir] = useState<string | null>(null)
+
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [testSize, setTestSize] = useState(0.2)
+  const [seed, setSeed] = useState(42)
+  const [cvFolds, setCvFolds] = useState(0)
+  const [tune, setTune] = useState(false)
+  const [tuneIterations, setTuneIterations] = useState(12)
+  const [tuneFolds, setTuneFolds] = useState(3)
+  const [classWeight, setClassWeight] = useState<ClassWeight>('none')
+  const [calibration, setCalibration] = useState<Calibration>('none')
+  const [calibrationFolds, setCalibrationFolds] = useState(3)
+  const [maxSeconds, setMaxSeconds] = useState(0)
+  const [overrides, setOverrides] = useState<Record<string, ColumnOverride>>({})
 
   const [progress, setProgress] = useState<ProgressState | null>(null)
   const [result, setResult] = useState<Json | null>(null)
@@ -564,6 +587,7 @@ export default function App(): JSX.Element {
     setPreview(null)
     setTarget('')
     setExcluded([])
+    setOverrides({})
 
     const inspectPromise = window.tinytrain.inspectDataset({ path })
     const previewPromise = window.tinytrain.previewDataset({ path, limit: PREVIEW_ROWS })
@@ -688,6 +712,36 @@ export default function App(): JSX.Element {
     setError(null)
   }, [])
 
+  const updateOverride = useCallback(
+    (name: string, patch: { rename?: string; type?: 'auto' | ColumnOverride['type'] }): void => {
+      setOverrides((current) => {
+        const next: ColumnOverride = { ...(current[name] ?? {}) }
+        if (patch.rename !== undefined) {
+          if (patch.rename.trim()) {
+            next.rename = patch.rename.trim()
+          } else {
+            delete next.rename
+          }
+        }
+        if (patch.type !== undefined) {
+          if (patch.type === 'auto') {
+            delete next.type
+          } else {
+            next.type = patch.type
+          }
+        }
+        const copy: Record<string, ColumnOverride> = { ...current }
+        if (next.rename || next.type) {
+          copy[name] = next
+        } else {
+          delete copy[name]
+        }
+        return copy
+      })
+    },
+    []
+  )
+
   const chooseExportDir = useCallback(async (): Promise<string | null> => {
     try {
       const choice = await window.tinytrain.chooseDirectory()
@@ -729,6 +783,14 @@ export default function App(): JSX.Element {
         target,
         model,
         task,
+        testSize,
+        seed,
+        ...(cvFolds >= 2 ? { cvFolds } : {}),
+        ...(tune ? { tune, tuneIterations, tuneFolds } : {}),
+        ...(classWeight !== 'none' ? { classWeight } : {}),
+        ...(calibration !== 'none' ? { calibration, calibrationFolds } : {}),
+        ...(maxSeconds >= 1 ? { maxSeconds } : {}),
+        ...(Object.keys(overrides).length > 0 ? { columns: overrides } : {}),
         ...(excluded.length > 0 ? { dropColumns: excluded } : {}),
         ...(exportEnabled && destination ? { exportDir: destination } : {})
       })
@@ -773,7 +835,27 @@ export default function App(): JSX.Element {
     } finally {
       setRunning(false)
     }
-  }, [chooseExportDir, datasetPath, excluded, exportDir, exportEnabled, model, target, task])
+  }, [
+    chooseExportDir,
+    datasetPath,
+    excluded,
+    exportDir,
+    exportEnabled,
+    model,
+    target,
+    task,
+    testSize,
+    seed,
+    cvFolds,
+    tune,
+    tuneIterations,
+    tuneFolds,
+    classWeight,
+    calibration,
+    calibrationFolds,
+    maxSeconds,
+    overrides
+  ])
 
   const cancel = useCallback(async (): Promise<void> => {
     try {
@@ -790,10 +872,41 @@ export default function App(): JSX.Element {
   const artifacts = (result?.['artifacts'] as Json | undefined) ?? undefined
   const resultFeatures = (result?.['features'] as Json | undefined) ?? undefined
   const resultTask = typeof result?.['task'] === 'string' ? String(result['task']) : null
-  const importance: FeatureImportance[] = Array.isArray(result?.['featureImportance'])
-    ? (result['featureImportance'] as FeatureImportance[]).slice(0, 6)
-    : []
+  const importanceSource = Array.isArray(result?.['permutationImportance'])
+    ? (result['permutationImportance'] as FeatureImportance[])
+    : Array.isArray(result?.['featureImportance'])
+      ? (result['featureImportance'] as FeatureImportance[])
+      : []
+  const importance: FeatureImportance[] = importanceSource.slice(0, 6)
+  const hasPermutation = Array.isArray(result?.['permutationImportance'])
   const maxImportance = Math.max(1e-9, ...importance.map((entry) => Math.abs(entry.importance)))
+  const crossValidation =
+    result && result['crossValidation'] && typeof result['crossValidation'] === 'object'
+      ? (result['crossValidation'] as Json)
+      : null
+  const tuning =
+    result && result['tuning'] && typeof result['tuning'] === 'object'
+      ? (result['tuning'] as Json)
+      : null
+  const appliedClassWeight =
+    result && typeof result['classWeight'] === 'string' ? String(result['classWeight']) : 'none'
+  const appliedCalibration =
+    result && result['calibration'] && typeof result['calibration'] === 'object'
+      ? (result['calibration'] as Json)
+      : null
+  const brier = asNumber(metrics?.['brierScore'])
+  const cvMean = asNumber(crossValidation?.['mean'])
+  const cvStd = asNumber(crossValidation?.['std'])
+  const cvFoldsReported = asNumber(crossValidation?.['folds'])
+  const tuningBest = asNumber(tuning?.['bestScore'])
+  const tuningParams =
+    tuning && tuning['bestParams'] && typeof tuning['bestParams'] === 'object'
+      ? (tuning['bestParams'] as Json)
+      : null
+  const calibrationMethod =
+    appliedCalibration && typeof appliedCalibration['method'] === 'string'
+      ? String(appliedCalibration['method'])
+      : null
   const bundleDir =
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
   const reportPath =
@@ -883,6 +996,33 @@ export default function App(): JSX.Element {
                 <span className="brand-sub">offline ml studio</span>
               </div>
             </div>
+            <nav className="view-nav" aria-label="Workspace">
+              {(
+                [
+                  { id: 'train', label: 'Train', icon: Play },
+                  { id: 'predict', label: 'Predict', icon: Sparkles },
+                  { id: 'history', label: 'History', icon: History }
+                ] as Array<{ id: AppView; label: string; icon: LucideIcon }>
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`view-tab${view === id ? ' is-active' : ''}`}
+                  onClick={() => setView(id)}
+                  aria-pressed={view === id}
+                >
+                  {view === id && (
+                    <motion.span
+                      layoutId="view-pill"
+                      className="view-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <Icon size={14} />
+                  <span className="view-label">{label}</span>
+                </button>
+              ))}
+            </nav>
             <div className="topbar-right">
               <Tip
                 label={`Engine ${state}${
@@ -910,6 +1050,8 @@ export default function App(): JSX.Element {
             </div>
           </header>
 
+          {view === 'train' ? (
+            <>
           <section className="hero">
             <div className="aurora-field" aria-hidden="true">
               <motion.span
@@ -1064,6 +1206,25 @@ export default function App(): JSX.Element {
                   <Stat label="Categorical" value={profile.categoricalColumns} icon={LayoutGrid} />
                   <Stat label="Missing" value={profile.missingCells} icon={CircleDot} />
                 </motion.div>
+
+                {profile.warnings && profile.warnings.length > 0 && (
+                  <div className="warnings">
+                    <h3 className="subhead">
+                      <AlertTriangle size={14} /> Dataset warnings
+                    </h3>
+                    <ul className="warning-list">
+                      {profile.warnings.map((warning, index) => (
+                        <li
+                          key={`${warning.code}-${warning.column ?? index}`}
+                          className={`is-${warning.severity}`}
+                        >
+                          {warning.column ? <strong>{warning.column}: </strong> : null}
+                          {warning.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 <div className="dataset-workbench">
                   <div className="preview-pane">
@@ -1345,6 +1506,295 @@ export default function App(): JSX.Element {
               </div>
             </div>
 
+            <div className="advanced">
+              <button
+                type="button"
+                className="advanced-toggle"
+                onClick={() => setShowAdvanced((value) => !value)}
+                aria-expanded={showAdvanced}
+                disabled={running}
+              >
+                <SlidersHorizontal size={15} />
+                <span className="advanced-title">Advanced settings</span>
+                <span className="advanced-summary">
+                  seed {seed} · split {Math.round(testSize * 100)}%
+                  {cvFolds >= 2 ? ` · CV ${cvFolds}` : ''}
+                  {tune ? ` · tuned ${tuneIterations}×` : ''}
+                  {classWeight === 'balanced' ? ' · balanced' : ''}
+                  {calibration !== 'none' ? ` · ${calibration}` : ''}
+                  {Object.keys(overrides).length > 0
+                    ? ` · ${Object.keys(overrides).length} override${
+                        Object.keys(overrides).length === 1 ? '' : 's'
+                      }`
+                    : ''}
+                </span>
+                <ChevronDown
+                  size={15}
+                  className={`advanced-chevron${showAdvanced ? ' is-open' : ''}`}
+                />
+              </button>
+              <AnimatePresence initial={false}>
+                {showAdvanced && (
+                  <motion.div
+                    className="advanced-body"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.25, ease: EASE }}
+                  >
+                    <div className="advanced-grid">
+                      <label className="field">
+                        <span className="field-label">Test split</span>
+                        <input
+                          className="text-input"
+                          type="number"
+                          min={0.05}
+                          max={0.5}
+                          step={0.05}
+                          value={testSize}
+                          onChange={(event) =>
+                            setTestSize(
+                              Math.min(0.5, Math.max(0.05, Number(event.target.value) || 0.2))
+                            )
+                          }
+                          disabled={running}
+                        />
+                        <span className="field-hint">
+                          {Math.round(testSize * 100)}% held out ·{' '}
+                          {Math.round((1 - testSize) * 100)}% trained
+                        </span>
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Random seed</span>
+                        <input
+                          className="text-input"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={seed}
+                          onChange={(event) =>
+                            setSeed(Math.max(0, Math.floor(Number(event.target.value) || 0)))
+                          }
+                          disabled={running}
+                        />
+                        <span className="field-hint">Reproducible splits and folds</span>
+                      </label>
+                      <label className="field">
+                        <span className="field-label">CV folds</span>
+                        <input
+                          className="text-input"
+                          type="number"
+                          min={0}
+                          max={10}
+                          step={1}
+                          value={cvFolds}
+                          onChange={(event) =>
+                            setCvFolds(
+                              Math.min(10, Math.max(0, Math.floor(Number(event.target.value) || 0)))
+                            )
+                          }
+                          disabled={running}
+                        />
+                        <span className="field-hint">
+                          {cvFolds >= 2 ? `${cvFolds}-fold report` : 'Off (0)'}
+                        </span>
+                      </label>
+                      <label className="field">
+                        <span className="field-label">Max seconds</span>
+                        <input
+                          className="text-input"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={maxSeconds}
+                          onChange={(event) =>
+                            setMaxSeconds(
+                              Math.max(0, Math.floor(Number(event.target.value) || 0))
+                            )
+                          }
+                          disabled={running}
+                        />
+                        <span className="field-hint">
+                          {maxSeconds >= 1 ? `Hard cap ${maxSeconds}s` : 'No time limit'}
+                        </span>
+                      </label>
+                    </div>
+
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={tune}
+                        onChange={(event) => setTune(event.target.checked)}
+                        disabled={running}
+                      />
+                      <span>
+                        <strong>Tune hyperparameters</strong>
+                        <span className="field-hint">
+                          Randomized search on the training split only
+                        </span>
+                      </span>
+                    </label>
+
+                    {tune && (
+                      <div className="advanced-grid">
+                        <label className="field">
+                          <span className="field-label">Tune iterations</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min={1}
+                            max={100}
+                            step={1}
+                            value={tuneIterations}
+                            onChange={(event) =>
+                              setTuneIterations(
+                                Math.min(
+                                  100,
+                                  Math.max(1, Math.floor(Number(event.target.value) || 1))
+                                )
+                              )
+                            }
+                            disabled={running}
+                          />
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Tune folds</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min={2}
+                            max={10}
+                            step={1}
+                            value={tuneFolds}
+                            onChange={(event) =>
+                              setTuneFolds(
+                                Math.min(
+                                  10,
+                                  Math.max(2, Math.floor(Number(event.target.value) || 2))
+                                )
+                              )
+                            }
+                            disabled={running}
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {effectiveTask === 'classification' && (
+                      <div className="advanced-grid">
+                        <label className="field">
+                          <span className="field-label">Class weight</span>
+                          <select
+                            className="text-input"
+                            value={classWeight}
+                            onChange={(event) =>
+                              setClassWeight(event.target.value as ClassWeight)
+                            }
+                            disabled={running}
+                          >
+                            <option value="none">None</option>
+                            <option value="balanced">Balanced</option>
+                          </select>
+                          <span className="field-hint">Compensate for class imbalance</span>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Calibration</span>
+                          <select
+                            className="text-input"
+                            value={calibration}
+                            onChange={(event) =>
+                              setCalibration(event.target.value as Calibration)
+                            }
+                            disabled={running}
+                          >
+                            <option value="none">None</option>
+                            <option value="sigmoid">Sigmoid</option>
+                            <option value="isotonic">Isotonic</option>
+                          </select>
+                          <span className="field-hint">Recalibrate predicted probabilities</span>
+                        </label>
+                        {calibration !== 'none' && (
+                          <label className="field">
+                            <span className="field-label">Calibration folds</span>
+                            <input
+                              className="text-input"
+                              type="number"
+                              min={2}
+                              max={10}
+                              step={1}
+                              value={calibrationFolds}
+                              onChange={(event) =>
+                                setCalibrationFolds(
+                                  Math.min(
+                                    10,
+                                    Math.max(2, Math.floor(Number(event.target.value) || 2))
+                                  )
+                                )
+                              }
+                              disabled={running}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    )}
+
+                    {featureColumns.length > 0 && (
+                      <div className="override-section">
+                        <h3 className="subhead">
+                          <Columns3 size={14} /> Column overrides
+                        </h3>
+                        <p className="hint">
+                          Rename a column or force its type. “Ignore” drops it from training.
+                        </p>
+                        <div className="override-list">
+                          {featureColumns.map((column) => {
+                            const override = overrides[column.name]
+                            return (
+                              <div className="override-row" key={column.name}>
+                                <span className="override-name" title={column.name}>
+                                  <span
+                                    className={`type-dot ${column.numeric ? 'num' : 'cat'}`}
+                                  />
+                                  {column.name}
+                                </span>
+                                <input
+                                  className="text-input override-rename"
+                                  type="text"
+                                  placeholder="rename…"
+                                  value={override?.rename ?? ''}
+                                  onChange={(event) =>
+                                    updateOverride(column.name, { rename: event.target.value })
+                                  }
+                                  disabled={running}
+                                />
+                                <select
+                                  className="text-input override-type"
+                                  value={override?.type ?? 'auto'}
+                                  onChange={(event) =>
+                                    updateOverride(column.name, {
+                                      type: event.target.value as
+                                        | 'auto'
+                                        | ColumnOverride['type']
+                                    })
+                                  }
+                                  disabled={running}
+                                >
+                                  <option value="auto">Auto</option>
+                                  <option value="numeric">Numeric</option>
+                                  <option value="categorical">Categorical</option>
+                                  <option value="ignore">Ignore</option>
+                                </select>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             <div className="run-summary">
               <span className="summary-chip">
                 <Target size={13} /> Target <strong>{target || '—'}</strong>
@@ -1537,6 +1987,63 @@ export default function App(): JSX.Element {
                   )}
                 </div>
 
+                {(crossValidation ||
+                  tuning ||
+                  appliedClassWeight !== 'none' ||
+                  calibrationMethod ||
+                  brier !== null) && (
+                  <motion.div
+                    className="diagnostics"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.12 }}
+                  >
+                    <h3 className="subhead">
+                      <ShieldCheck size={14} /> Validation
+                    </h3>
+                    <div className="diag-grid">
+                      {crossValidation && cvMean !== null && (
+                        <div className="diag-item">
+                          <span className="diag-label">
+                            CV{cvFoldsReported ? ` ${cvFoldsReported}-fold` : ''}
+                          </span>
+                          <strong className="diag-value">
+                            {cvMean.toFixed(3)}
+                            {cvStd !== null ? ` ± ${cvStd.toFixed(3)}` : ''}
+                          </strong>
+                        </div>
+                      )}
+                      {tuning && tuningBest !== null && (
+                        <div className="diag-item">
+                          <span className="diag-label">Tuning score</span>
+                          <strong className="diag-value">{tuningBest.toFixed(3)}</strong>
+                        </div>
+                      )}
+                      {brier !== null && (
+                        <div className="diag-item">
+                          <span className="diag-label">Brier score</span>
+                          <strong className="diag-value">{brier.toFixed(3)}</strong>
+                        </div>
+                      )}
+                      {appliedClassWeight !== 'none' && (
+                        <div className="diag-item">
+                          <span className="diag-label">Class weight</span>
+                          <strong className="diag-value">{appliedClassWeight}</strong>
+                        </div>
+                      )}
+                      {calibrationMethod && (
+                        <div className="diag-item">
+                          <span className="diag-label">Calibration</span>
+                          <strong className="diag-value">{calibrationMethod}</strong>
+                        </div>
+                      )}
+                    </div>
+                    {tuningParams && Object.keys(tuningParams).length > 0 && (
+                      <pre className="diag-params">{JSON.stringify(tuningParams, null, 2)}</pre>
+                    )}
+                  </motion.div>
+                )}
+
                 {importance.length > 0 && (
                   <motion.div
                     className="importance"
@@ -1546,7 +2053,8 @@ export default function App(): JSX.Element {
                     transition={{ delay: 0.15 }}
                   >
                     <h3 className="subhead">
-                      <ChartColumn size={14} /> Top features
+                      <ChartColumn size={14} />{' '}
+                      {hasPermutation ? 'Permutation importance' : 'Top features'}
                     </h3>
                     {importance.map((entry, index) => (
                       <div className="importance-row" key={entry.feature}>
@@ -1569,6 +2077,7 @@ export default function App(): JSX.Element {
                             value={entry.importance}
                             format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                           />
+                          {typeof entry.std === 'number' ? ` ± ${entry.std.toFixed(2)}` : ''}
                         </span>
                       </div>
                     ))}
@@ -1611,6 +2120,12 @@ export default function App(): JSX.Element {
               </motion.section>
             )}
           </AnimatePresence>
+            </>
+          ) : view === 'predict' ? (
+            <PredictPanel />
+          ) : (
+            <HistoryPanel />
+          )}
 
           <footer className="footer">
             <span>
