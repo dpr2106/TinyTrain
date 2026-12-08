@@ -29,22 +29,23 @@ uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/
 
 ## Priority 1 — CI / release hardening
 
-- [ ] `.github/workflows/ci.yml` desktop job only runs `check:contracts` + `typecheck`. Add
-      `pnpm --filter @tinytrain/desktop run build` so the bundle is exercised on every PR.
-- [ ] Add a `release.yml` workflow that builds the PyInstaller engine and the Windows installer on
-      tags (`pnpm --filter @tinytrain/desktop run package`), uploading
-      `artifacts/installers/*.exe` and the `.blockmap` to a GitHub Release. Signing env vars
-      (`CSC_LINK`, `CSC_KEY_PASSWORD`) should come from secrets.
+- [x] `.github/workflows/ci.yml` desktop job now runs `typecheck` **and** `build` on every PR.
+- [x] Added `.github/workflows/release.yml`: on `v*` tags (or manual) it bundles the engine with
+      PyInstaller, builds the Windows installer (signing via `CSC_LINK`/`CSC_KEY_PASSWORD`
+      secrets), and uploads to a GitHub Release.
 - [ ] Add TypeScript linting (there is none today). Suggest ESLint + `@typescript-eslint` +
-      `eslint-plugin-react-hooks` with a `lint` script, wired into CI.
+      `eslint-plugin-react-hooks` with a `lint` script, wired into CI. **Needs a dependency install.**
 - [ ] Consider a lightweight desktop test harness (Vitest + @testing-library/react) for pure helpers
       (`friendlyError`, `primaryMetric`, formatting, view switching) since only `tsc` guards the UI.
 
 ## Priority 2 — Extend packaged verification
 
-- [ ] `scripts/verify_packaged.mjs` currently drives inspect → exclude → train only. Extend it to:
-      switch to **Predict**, score the exported bundle, and open **History** (assert rows appear),
-      still failing on any external `http(s)`/`ws(s)` request.
+- [x] `scripts/verify_packaged.mjs` now also opens **History** (asserts rows rendered) and
+      **Predict** (asserts the view renders), still failing on any external `http(s)`/`ws(s)` request.
+- [ ] Fully drive a predict *scoring* run end-to-end. This needs either a data-test hook to inject
+      the bundle/CSV paths or automation of the native file dialogs; the Predict view currently
+      uses `chooseBundle`/`chooseCsv`. Add a hidden `window.__tinytrainTest` path or a drag-drop
+      CSV + preset bundle env var to remove the dialog dependency.
 - [ ] Re-run the clean-directory / fresh-install offline checks after adding those flows.
 
 ## Priority 3 — Code signing (blocked: needs a certificate)

@@ -160,6 +160,49 @@ try {
   console.log('task:', summary.task, '| model:', summary.model)
   console.log('metrics:', JSON.stringify(summary.metrics))
   console.log('meta:', summary.meta)
+
+  const openView = async (label) =>
+    evaluate(`(() => {
+      const b = [...document.querySelectorAll('.view-tab')].find(
+        (x) => x.textContent.trim() === ${JSON.stringify(label)}
+      )
+      if (!b) return false
+      b.click()
+      return true
+    })()`)
+
+  if (!(await openView('History'))) {
+    failures.push('could not open History view')
+  } else {
+    try {
+      const historyRows = await waitFor(
+        () => evaluate("document.querySelectorAll('.history-table tbody tr').length"),
+        (n) => typeof n === 'number' && n > 0,
+        60,
+        'history rows never rendered'
+      )
+      console.log(`history rows: ${historyRows}`)
+    } catch (error) {
+      failures.push(`history view: ${error.message}`)
+    }
+  }
+
+  if (!(await openView('Predict'))) {
+    failures.push('could not open Predict view')
+  } else {
+    try {
+      await waitFor(
+        () => evaluate("Boolean(document.querySelector('.predict-lede'))"),
+        (v) => v === true,
+        20,
+        'predict view never rendered'
+      )
+      console.log('predict view: rendered')
+    } catch (error) {
+      failures.push(`predict view: ${error.message}`)
+    }
+  }
+
   console.log('network requests observed:', networkUrls.size)
   for (const url of networkUrls) {
     const scheme = url.split(':')[0]
