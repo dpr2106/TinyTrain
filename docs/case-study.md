@@ -96,6 +96,7 @@ node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\TinyTrain.exe
 
 - V1 covers classical models (linear, random forest, histogram gradient
   boosting) for classification and regression; deep learning is a V2 item.
-- No cross-validation or hyperparameter search UI yet.
-- The public installer is unsigned; a real code-signing certificate is required
-  to avoid SmartScreen warnings on other machines.
+- The implementation covers cross-validation, hyperparameter search, class
+  weights, calibration, column overrides, in-app prediction, and run history,
+  but the public installer is unsigned; a real code-signing certificate is
+  required to avoid SmartScreen warnings on other machines.

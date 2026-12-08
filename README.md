@@ -6,11 +6,9 @@ regression; the architecture leaves room for small CPU deep-learning models in V
 
 ## Status
 
-**M6 — production-hardened V1 backend: complete (2026-12-07).** The engine now covers the whole V1
-loop plus reliability diagnostics: streaming CSV ingest, dataset health/leakage warnings, column
-overrides, class weights, probability calibration, CV/tuning, held-out permutation importance,
-SHA-256 bundle verification, distribution drift checks, run-history management, and generated
-contracts. Desktop UI controls for the advanced options are the remaining frontend work.
+**M7 — desktop parity: complete (2026-12-08).** The desktop UI now exposes the full V1 engine
+surface: advanced training controls, an in-app prediction screen, and run-history management, on
+top of the production-hardened M6 backend.
 
 Measured outcomes:
 
@@ -36,18 +34,24 @@ Measured outcomes:
   drift via `pnpm check:contracts`. `additionalProperties: false` remains enforced.
 - The desktop shows a live preview, feature switches, model/task selection, cancellation, and
   export; main-process options forward split/CV/tuning/columns/class weights/calibration.
+- Configure now exposes split size/seed, CV folds, randomized tuning, class weights, calibration,
+  `maxSeconds`, and per-column rename/type/ignore overrides behind an advanced panel.
+- An in-app prediction view loads a saved bundle (SHA-256 verified), scores a CSV, previews
+  class probabilities, reports drift warnings, and can write a predictions CSV.
+- A run-history view lists, filters, paginates, deletes, and exports runs as JSON or CSV.
+- Results surface cross-validation, tuning score/params, permutation importance, Brier score,
+  calibration/class-weight, and dataset health warnings.
 - Training and prediction run in separate worker processes; cancellation hard-kills the job
   (Windows process-tree kill).
 - Engine bundles with PyInstaller (`onedir`, ~241 MB); the packaged engine completes handshake,
   inspection, preview, training, export, and cancellation.
 - Windows NSIS installer builds at ~188 MB; unsigned (dev).
 
-Known gaps carried forward: no desktop UI controls yet for split/seed, CV/tuning, class weights,
-calibration, column overrides, or in-app prediction; V1.1/V2 providers (LightGBM/XGBoost/Torch CPU)
-remain architecture-only; UI still lives in `apps/desktop` (not `packages/ui`); and the public
-installer is unsigned — the signing pipeline is wired up but a real OV/EV certificate is needed to
-avoid SmartScreen warnings. A full clean-VM run is approximated by the clean-directory and
-fresh-install offline checks in `scripts/verify_packaged.mjs`.
+Known gaps carried forward: V1.1/V2 providers (LightGBM/XGBoost/Torch CPU) remain
+architecture-only; UI still lives in `apps/desktop` (not `packages/ui`); and the public installer is
+unsigned — the signing pipeline is wired up but a real OV/EV certificate is needed to avoid
+SmartScreen warnings. A full clean-VM run is approximated by the clean-directory and fresh-install
+offline checks in `scripts/verify_packaged.mjs`.
 
 See [`docs/case-study.md`](docs/case-study.md) for an end-to-end walkthrough and
 [`docs/benchmarks.md`](docs/benchmarks.md) for low-spec performance numbers.

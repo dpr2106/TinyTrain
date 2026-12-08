@@ -1,4 +1,4 @@
-# TinyTrain — Architecture (V1 / M5)
+# TinyTrain — Architecture (V1 / M7)
 
 ## Layers
 
@@ -35,6 +35,11 @@ touches IPC, UI, or the database.
 6. **Export:** bundle + self-contained HTML report; prediction script and pinned requirements.
 7. **History:** each run is recorded best-effort to SQLite (`tinytrain.db`) and `logs/runs.jsonl`
    under the data dir; `history.list/delete/export` and the `history` CLI manage recent runs.
+
+The desktop renderer is organized as three views over the same typed bridge: **Train** (import,
+profile, feature set, advanced options, result diagnostics), **Predict** (bundle + CSV scoring with
+drift warnings), and **History** (filter/paginate/delete/export). All three drive the identical
+JSON-RPC methods the CLI uses; the UI never talks to SQLite or scikit-learn directly.
 
 ## Contracts
 
