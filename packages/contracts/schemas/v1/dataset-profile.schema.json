@@ -33,6 +33,37 @@
           "inferredTask": {
             "type": ["string", "null"],
             "enum": ["classification", "regression", null]
+          },
+          "min": { "type": ["number", "null"] },
+          "max": { "type": ["number", "null"] },
+          "mean": { "type": ["number", "null"] },
+          "histogram": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["bins", "counts"],
+            "properties": {
+              "bins": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "number" }
+              },
+              "counts": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "topValues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "count"],
+              "properties": {
+                "value": { "type": "string" },
+                "count": { "type": "integer", "minimum": 0 }
+              }
+            }
           }
         }
       }
@@ -45,6 +76,19 @@
     "missingCells": { "type": "integer", "minimum": 0 },
     "numericColumns": { "type": "integer", "minimum": 0 },
     "categoricalColumns": { "type": "integer", "minimum": 0 },
+    "classBalanceColumn": { "type": ["string", "null"] },
+    "classBalance": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["value", "count"],
+        "properties": {
+          "value": { "type": "string" },
+          "count": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "parquetPath": { "type": "string", "minLength": 1 },
     "warnings": {
       "type": "array",

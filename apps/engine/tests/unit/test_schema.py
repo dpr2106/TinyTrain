@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from tinytrain_engine.data.schema import profile_frame, suggest_target
 
@@ -63,3 +64,29 @@ def test_profile_reports_health_and_leakage_warnings() -> None:
     assert {"suspected_id", "constant_column", "high_missingness", "class_imbalance"}.issubset(
         codes
     )
+
+
+def test_profile_includes_distribution_stats_and_class_balance() -> None:
+    frame = pd.DataFrame(
+        {
+            "measure": [float(value) for value in range(20)],
+            "category": ["a", "b", "a", "c"] * 5,
+            "label": ["yes"] * 15 + ["no"] * 5,
+        }
+    )
+    profile = profile_frame(frame, target="label")
+    lookup = {entry["name"]: entry for entry in profile["columns"]}
+
+    measure = lookup["measure"]
+    assert measure["min"] == pytest.approx(0.0)
+    assert measure["max"] == pytest.approx(19.0)
+    assert measure["mean"] == pytest.approx(9.5)
+    assert len(measure["histogram"]["counts"]) == 12
+    assert sum(measure["histogram"]["counts"]) == 20
+
+    category = lookup["category"]
+    assert {entry["value"] for entry in category["topValues"]} == {"a", "b", "c"}
+
+    assert profile["classBalanceColumn"] == "label"
+    balance = {entry["value"]: entry["count"] for entry in profile["classBalance"]}
+    assert balance == {"yes": 15, "no": 5}

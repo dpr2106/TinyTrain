@@ -78,3 +78,13 @@ def test_regression_r2_is_none_for_single_sample() -> None:
     metrics = regression_metrics(np.array([2.0]), np.array([2.5]))
     assert metrics["r2"] is None
     assert metrics["residualQuantiles"]["median"] == pytest.approx(-0.5)
+
+
+def test_regression_metrics_include_residual_histogram() -> None:
+    metrics = regression_metrics(
+        np.array([1.0, 2.0, 3.0, 4.0]), np.array([1.0, 2.0, 2.5, 3.5])
+    )
+    histogram = metrics["residualHistogram"]
+    assert histogram is not None
+    assert len(histogram["counts"]) == len(histogram["bins"]) - 1
+    assert sum(histogram["counts"]) == 4

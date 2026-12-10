@@ -18,6 +18,17 @@ export interface DatasetProfile {
     missing: number
     unique: number
     inferredTask: "classification" | "regression" | null
+    min?: number | null
+    max?: number | null
+    mean?: number | null
+    histogram?: {
+      bins: number[]
+      counts: number[]
+    } | null
+    topValues?: ({
+      value: string
+      count: number
+    })[]
   })[]
   suggestedTarget: string | null
   inferredTaskByTarget: {
@@ -26,6 +37,11 @@ export interface DatasetProfile {
   missingCells: number
   numericColumns: number
   categoricalColumns: number
+  classBalanceColumn?: string | null
+  classBalance?: ({
+    value: string
+    count: number
+  })[] | null
   parquetPath: string
   warnings?: ({
     code: string

@@ -27,6 +27,24 @@ uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/
 - Main/preload IPC: `dialog:chooseBundle`, `dialog:chooseSave`; typed `predict` and history methods.
 - Docs updated: `README.md`, `docs/architecture.md`, `docs/case-study.md`.
 
+## Resume here (next session)
+
+Status: renderer polish is complete; distribution/class-balance/residual charts are wired end-to-end
+(engine profile + metrics → contract → UI). All verification commands above pass and commits are
+pushed to `origin/main`.
+
+Next, in priority order:
+
+1. **Quick renderer wins:** inline per-column `rename`/`type` in the feature pane; unify error
+   surfaces + an `aria-live="polite"` region; topbar collapse for 700–900px; contrast/legibility
+   audit of `--muted` and warning colors; edge-state sanity pass.
+2. **Tuning panel:** engine tuning result should expose `searchSpace` and `defaultParams` so the UI can
+   show best params **vs** defaults (iterations/folds/scoring already shown).
+3. **Backend-dependent / heavy:** predicted-vs-actual scatter (optional); clean-directory
+   fresh-install offline check; code signing (blocked on a cert); V1.1/V2 model providers
+   (CatBoost/LightGBM/XGBoost) behind `ModelProvider`; renderer migration to `packages/ui`;
+   refresh docs screenshots.
+
 ## Priority 1 — CI / release hardening
 
 - [x] `.github/workflows/ci.yml` desktop job now runs `typecheck` **and** `build` on every PR.
@@ -73,17 +91,16 @@ The engine already returns everything below; these are renderer-only improvement
 - [x] `Ctrl/Cmd+Enter` to run Train (and Predict); documented in a help popover.
 
 ### Dataset view (visibility of data)
-- [ ] Feature distribution mini-charts in the Dataset card: numeric histograms/sparklines and
-      categorical top-N counts (engine profile already has dtype/unique/missing; extend profile
-      contract if distribution stats are wanted).
-- [ ] Target/class balance indicator under stats (counts per class) for classification targets, and
-      a "high-cardinality target" hint.
+- [x] Feature distribution mini-charts in the Dataset card: numeric histograms/sparklines and
+      categorical top-N counts (profile now emits `min`/`max`/`mean`/`histogram` and `topValues`).
+- [x] Target/class balance indicator under stats (counts per class) for classification targets
+      (`classBalance`/`classBalanceColumn` in the profile contract).
 - [x] Make dataset warnings actionable: clicking a warning scrolls to / highlights that column in the
       preview and feature pane.
 - [x] Column search/filter box in the feature pane for wide CSVs; show "N of M shown".
 - [ ] Inline per-column `rename`/`type` controls in the feature pane (today only in the advanced
       panel, easy to miss). Keep advanced panel as the power view.
-- [ ] Per-column hover tooltip with min/max/mean/unique/missing (needs profile stats) and target
+- [x] Per-column hover tooltip with min/max/mean/unique/missing (from profile stats) and target
       highlight.
 
 ### Configure view
@@ -109,7 +126,9 @@ The engine already returns everything below; these are renderer-only improvement
       (iterations/folds/scoring now shown; search space + defaults comparison still missing.)
 - [x] Feature importance: add a sort toggle, show sign for linear models, and tooltips defining
       permutation vs impurity importance.
-- [ ] Regression: residual histogram or predicted-vs-actual scatter (not just quantile chips).
+- [x] Regression: residual histogram or predicted-vs-actual scatter (not just quantile chips).
+      (Residual histogram rendered from `metrics.residualHistogram`; predicted-vs-actual scatter
+      remains optional.)
 - [x] Show run metadata (dataset path, target, class labels, timing, params) in a collapsible
       summary; add "Export metrics JSON" and "Copy summary".
 - [x] "Predict with this bundle" CTA from the result card when a bundle was exported.

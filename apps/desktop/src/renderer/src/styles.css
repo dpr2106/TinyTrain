@@ -1167,6 +1167,72 @@ body {
   white-space: nowrap;
 }
 
+.mini-bars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 1px;
+  width: 44px;
+  height: 18px;
+}
+
+.mini-bars span {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 1px 1px 0 0;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.9), rgba(45, 212, 191, 0.3));
+}
+
+.class-balance {
+  margin: 0 14px 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.04);
+}
+
+.class-balance-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #cbd5e1;
+  font-size: 0.7rem;
+}
+
+.class-balance-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.class-balance-bar span {
+  height: 100%;
+}
+
+.class-balance-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.65rem;
+}
+
+.class-balance-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.class-balance-key i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
 .switch {
   position: relative;
   flex: 0 0 auto;
@@ -2256,6 +2322,42 @@ select.text-input {
 .curves,
 .per-class {
   margin-top: 18px;
+}
+
+.residual-histogram {
+  margin-top: 14px;
+}
+
+.residual-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 96px;
+  padding: 6px 8px;
+  border: 1px solid rgba(160, 190, 235, 0.14);
+  border-radius: 10px;
+  background: rgba(20, 30, 50, 0.4);
+}
+
+.residual-bars span {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.9), rgba(56, 189, 248, 0.35));
+  transition: opacity 0.15s ease;
+}
+
+.residual-bars span:hover {
+  opacity: 0.7;
+}
+
+.residual-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
 }
 
 .curve-grid {

@@ -71,9 +71,10 @@ import {
 
 import type {
   ColumnOverride,
-  DatasetPreview,
   DatasetProfile,
-  Task
+  DatasetPreview,
+  Task,
+  ValueCount
 } from '../../shared/types'
 import ParticleField from './ParticleField'
 import PredictPanel from './PredictPanel'
@@ -504,6 +505,62 @@ function PathChart({
       </svg>
       {yLabel && <span className="axis-label axis-y">{yLabel}</span>}
       {xLabel && <span className="axis-label axis-x">{xLabel}</span>}
+    </div>
+  )
+}
+
+function MiniBars({ values, label }: { values: number[]; label: string }): JSX.Element | null {
+  const max = Math.max(1, ...values.map((value) => (Number.isFinite(value) ? value : 0)))
+  if (values.length === 0) {
+    return null
+  }
+  return (
+    <span className="mini-bars" role="img" aria-label={label} title={label}>
+      {values.map((value, index) => (
+        <span key={index} style={{ height: `${Math.max(8, (value / max) * 100)}%` }} />
+      ))}
+    </span>
+  )
+}
+
+function ClassBalanceStrip({ entries }: { entries: ValueCount[] }): JSX.Element | null {
+  const total = entries.reduce((sum, entry) => sum + entry.count, 0)
+  if (total <= 0) {
+    return null
+  }
+  const palette = ['#2dd4bf', '#38bdf8', '#818cf8', '#f472b6', '#facc15', '#fb7185']
+  return (
+    <div className="class-balance">
+      <div className="class-balance-head">
+        <span>Class balance</span>
+        <span className="muted">{entries.length} classes</span>
+      </div>
+      <div
+        className="class-balance-bar"
+        role="img"
+        aria-label={entries
+          .map((entry) => `${entry.value}: ${entry.count}`)
+          .join(', ')}
+      >
+        {entries.map((entry, index) => (
+          <span
+            key={entry.value}
+            style={{
+              width: `${(entry.count / total) * 100}%`,
+              background: palette[index % palette.length]
+            }}
+            title={`${entry.value}: ${entry.count} (${pct(entry.count / total)})`}
+          />
+        ))}
+      </div>
+      <div className="class-balance-legend">
+        {entries.slice(0, 6).map((entry, index) => (
+          <span key={entry.value} className="class-balance-key">
+            <i style={{ background: palette[index % palette.length] }} />
+            {entry.value}
+          </span>
+        ))}
+      </div>
     </div>
   )
 }
@@ -1470,6 +1527,18 @@ export default function App(): JSX.Element {
     metrics?.['residualQuantiles'] && typeof metrics['residualQuantiles'] === 'object'
       ? (metrics['residualQuantiles'] as Json)
       : null
+  const residualHistogram =
+    metrics?.['residualHistogram'] && typeof metrics['residualHistogram'] === 'object'
+      ? (metrics['residualHistogram'] as Json)
+      : null
+  const residualCounts = Array.isArray(residualHistogram?.['counts'])
+    ? (residualHistogram!['counts'] as unknown[]).map((value) => asNumber(value) ?? 0)
+    : []
+  const residualBins = Array.isArray(residualHistogram?.['bins'])
+    ? (residualHistogram!['bins'] as unknown[])
+        .map((value) => asNumber(value))
+        .filter((value): value is number => value !== null)
+    : []
   const bundleDir =
     typeof artifacts?.['bundleDir'] === 'string' ? String(artifacts['bundleDir']) : null
   const reportPath =
@@ -2012,6 +2081,9 @@ export default function App(): JSX.Element {
                       </span>
                     </div>
                     <p className="hint">Toggle a column off to exclude it from training.</p>
+                    {profile.classBalance && profile.classBalance.length > 0 && (
+                      <ClassBalanceStrip entries={profile.classBalance} />
+                    )}
                     <div className="feature-filter">
                       <input
                         className="text-input"
@@ -2037,6 +2109,21 @@ export default function App(): JSX.Element {
                       {visibleFeatureColumns.map((column, index) => {
                         const isTarget = column.name === target
                         const isExcluded = excluded.includes(column.name)
+                        const distribution = column.numeric
+                          ? column.histogram?.counts
+                          : column.topValues?.map((value) => value.count)
+                        const statTitle = column.numeric
+                          ? `${fixed(column.min)} – ${fixed(column.max)}, mean ${fixed(
+                              column.mean
+                            )}, ${column.unique} unique, ${column.missing} missing`
+                          : `${column.unique} unique, ${column.missing} missing${
+                              column.topValues && column.topValues.length > 0
+                                ? `; top: ${column.topValues
+                                    .slice(0, 3)
+                                    .map((value) => `${value.value} (${value.count})`)
+                                    .join(', ')}`
+                                : ''
+                            }`
                         return (
                           <motion.button
                             type="button"
@@ -2051,8 +2138,8 @@ export default function App(): JSX.Element {
                             aria-pressed={isTarget ? true : !isExcluded}
                             title={
                               isTarget
-                                ? 'Target columns cannot be excluded'
-                                : 'Toggle feature'
+                                ? `Target columns cannot be excluded — ${statTitle}`
+                                : `Toggle feature — ${statTitle}`
                             }
                             whileHover={isTarget || running ? undefined : { x: 3 }}
                             whileTap={isTarget || running ? undefined : { scale: 0.985 }}
@@ -2061,6 +2148,16 @@ export default function App(): JSX.Element {
                               className={`type-dot ${column.numeric ? 'num' : 'cat'}`}
                             />
                             <span className="feature-name">{column.name}</span>
+                            {distribution && distribution.length > 0 && (
+                              <MiniBars
+                                values={distribution}
+                                label={
+                                  column.numeric
+                                    ? `Value distribution of ${column.name}`
+                                    : `Top categories of ${column.name}`
+                                }
+                              />
+                            )}
                             <span className="feature-meta">
                               {column.missing > 0
                                 ? `${column.missing} missing`
@@ -2913,6 +3010,37 @@ export default function App(): JSX.Element {
                         </div>
                       ))}
                     </div>
+                    {residualCounts.length > 0 && (
+                      <div className="residual-histogram">
+                        <div
+                          className="residual-bars"
+                          role="img"
+                          aria-label="Residual histogram"
+                        >
+                          {residualCounts.map((count, index) => {
+                            const max = Math.max(1, ...residualCounts)
+                            const low = residualBins[index]
+                            const high = residualBins[index + 1]
+                            return (
+                              <span
+                                key={index}
+                                style={{ height: `${Math.max(6, (count / max) * 100)}%` }}
+                                title={
+                                  low !== undefined && high !== undefined
+                                    ? `${fixed(low, 3)} … ${fixed(high, 3)}: ${count}`
+                                    : `${count}`
+                                }
+                              />
+                            )
+                          })}
+                        </div>
+                        <div className="residual-axis">
+                          <span>{fixed(residualBins[0], 3)}</span>
+                          <span className="muted">residual</span>
+                          <span>{fixed(residualBins[residualBins.length - 1], 3)}</span>
+                        </div>
+                      </div>
+                    )}
                   </motion.div>
                 )}
 

@@ -14,6 +14,16 @@ export type PredictionResultPayload = PredictionResult
 
 export type InferredTask = 'classification' | 'regression'
 
+export interface Histogram {
+  bins: number[]
+  counts: number[]
+}
+
+export interface ValueCount {
+  value: string
+  count: number
+}
+
 export interface DatasetColumn {
   name: string
   dtype: string
@@ -21,6 +31,11 @@ export interface DatasetColumn {
   missing: number
   unique: number
   inferredTask: InferredTask | null
+  min?: number | null
+  max?: number | null
+  mean?: number | null
+  histogram?: Histogram | null
+  topValues?: ValueCount[]
 }
 
 export interface DataWarning {
@@ -39,6 +54,8 @@ export interface DatasetProfile {
   missingCells: number
   numericColumns: number
   categoricalColumns: number
+  classBalanceColumn?: string | null
+  classBalance?: ValueCount[] | null
   parquetPath: string
   warnings?: DataWarning[]
 }

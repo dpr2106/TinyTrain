@@ -15,8 +15,63 @@ MAX_CLASSES = 20
 HIGH_CARDINALITY_THRESHOLD = 50
 HIGH_MISSING_RATE = 0.30
 IMBALANCE_RATIO = 5.0
+HISTOGRAM_BINS = 12
+TOP_VALUES = 8
 
 _TARGET_NAMES = ("target", "label", "class", "y", "outcome", "result", "species")
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    return numeric if math.isfinite(numeric) else None
+
+
+def _column_stats(series: pd.Series) -> dict[str, Any]:
+    """Compact per-column distribution data for renderer mini-charts."""
+    if _is_numeric(series):
+        cleaned = series.dropna().to_numpy(dtype=float, na_value=np.nan)
+        cleaned = cleaned[np.isfinite(cleaned)]
+        if cleaned.size == 0:
+            return {
+                "min": None,
+                "max": None,
+                "mean": None,
+                "histogram": None,
+            }
+        edges_iter = np.histogram_bin_edges(cleaned, bins=HISTOGRAM_BINS)
+        counts, edges = np.histogram(cleaned, bins=edges_iter)
+        return {
+            "min": _finite(np.min(cleaned)),
+            "max": _finite(np.max(cleaned)),
+            "mean": _finite(np.mean(cleaned)),
+            "histogram": {
+                "bins": [_finite(edge) for edge in edges.tolist()],
+                "counts": [int(count) for count in counts.tolist()],
+            },
+        }
+
+    counts = series.dropna().astype(str).value_counts().head(TOP_VALUES)
+    return {
+        "topValues": [
+            {"value": str(value), "count": int(count)}
+            for value, count in counts.items()
+        ]
+    }
+
+
+def _class_balance(target_series: pd.Series | None) -> list[dict[str, Any]] | None:
+    if target_series is None:
+        return None
+    counts = target_series.dropna().astype(str).value_counts()
+    if counts.empty:
+        return None
+    return [
+        {"value": str(value), "count": int(count)}
+        for value, count in counts.items()
+    ]
 
 
 def _dataset_warnings(
@@ -201,6 +256,7 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
                 "missing": int(series.isna().sum()),
                 "unique": int(series.nunique(dropna=True)),
                 "inferredTask": _task_for(series),
+                **_column_stats(series),
             }
         )
 
@@ -232,6 +288,12 @@ def profile_frame(frame: pd.DataFrame, target: str | None = None) -> dict[str, A
         "missingCells": int(frame.isna().sum().sum()),
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+        "classBalance": _class_balance(target_series)
+        if inferred.get(active_target or "") == "classification"
+        else None,
+        "classBalanceColumn": active_target
+        if inferred.get(active_target or "") == "classification"
+        else None,
         "warnings": warnings,
     }
 
@@ -253,6 +315,7 @@ def profile_parquet(parquet_path: str | Path, target: str | None = None) -> dict
                 "missing": int(series.isna().sum()),
                 "unique": int(series.nunique(dropna=True)),
                 "inferredTask": _task_for(series),
+                **_column_stats(series),
             }
         )
 
@@ -289,6 +352,12 @@ def profile_parquet(parquet_path: str | Path, target: str | None = None) -> dict
         "missingCells": sum(int(entry["missing"]) for entry in columns),
         "numericColumns": sum(1 for entry in columns if entry["numeric"]),
         "categoricalColumns": sum(1 for entry in columns if not entry["numeric"]),
+        "classBalance": _class_balance(target_series)
+        if inferred.get(active_target or "") == "classification"
+        else None,
+        "classBalanceColumn": active_target
+        if inferred.get(active_target or "") == "classification"
+        else None,
         "warnings": warnings,
     }
 

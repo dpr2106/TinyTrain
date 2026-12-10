@@ -156,6 +156,7 @@ def regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]
         r2 = value if math.isfinite(value) else None
     residuals = y_true_arr - y_pred_arr
     quantiles: dict[str, float] | None = None
+    histogram: dict[str, list[Any]] | None = None
     if len(residuals) > 0:
         q_vals = np.percentile(residuals, [10, 25, 50, 75, 90])
         quantiles = {
@@ -168,10 +169,18 @@ def regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]
             "max": float(np.max(residuals)),
             "std": float(np.std(residuals)),
         }
+        finite = residuals[np.isfinite(residuals)]
+        if finite.size > 0:
+            counts, edges = np.histogram(finite, bins=min(20, finite.size))
+            histogram = {
+                "bins": [float(edge) for edge in edges.tolist()],
+                "counts": [int(count) for count in counts.tolist()],
+            }
     return {
         "mae": float(mean_absolute_error(y_true_arr, y_pred_arr)),
         "rmse": math.sqrt(mse),
         "r2": r2,
         "mape": mape,
         "residualQuantiles": quantiles,
+        "residualHistogram": histogram,
     }
