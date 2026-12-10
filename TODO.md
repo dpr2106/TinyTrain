@@ -1,7 +1,7 @@
 # TinyTrain — Remaining Work (TODO)
 
-_Last updated: 2026-12-08. Everything below is post-M7. Verify before starting that the tree is clean
-and `git pull` is current._
+_Last updated: 2026-12-10. Everything below is post-M7. Verify before starting that the tree is clean
+and `git pull` is current. Items marked `[x]` were verified in the current working tree._
 
 ## Verification commands
 
@@ -33,19 +33,19 @@ uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/
 - [x] Added `.github/workflows/release.yml`: on `v*` tags (or manual) it bundles the engine with
       PyInstaller, builds the Windows installer (signing via `CSC_LINK`/`CSC_KEY_PASSWORD`
       secrets), and uploads to a GitHub Release.
-- [ ] Add TypeScript linting (there is none today). Suggest ESLint + `@typescript-eslint` +
-      `eslint-plugin-react-hooks` with a `lint` script, wired into CI. **Needs a dependency install.**
-- [ ] Consider a lightweight desktop test harness (Vitest + @testing-library/react) for pure helpers
-      (`friendlyError`, `primaryMetric`, formatting, view switching) since only `tsc` guards the UI.
+- [x] Add TypeScript linting. ESLint + `@typescript-eslint` + `eslint-plugin-react-hooks` with a
+      `lint` script, wired into CI (`apps/desktop/eslint.config.mjs`).
+- [x] Lightweight desktop test harness (Vitest + @testing-library/react) for pure helpers
+      (`lib/format`, `lib/history`, `lib/storage`, `lib/summary`), wired into CI.
 
 ## Priority 2 — Extend packaged verification
 
 - [x] `scripts/verify_packaged.mjs` now also opens **History** (asserts rows rendered) and
       **Predict** (asserts the view renders), still failing on any external `http(s)`/`ws(s)` request.
-- [ ] Fully drive a predict *scoring* run end-to-end. This needs either a data-test hook to inject
-      the bundle/CSV paths or automation of the native file dialogs; the Predict view currently
-      uses `chooseBundle`/`chooseCsv`. Add a hidden `window.__tinytrainTest` path or a drag-drop
-      CSV + preset bundle env var to remove the dialog dependency.
+- [x] Fully drive a predict *scoring* run end-to-end via `TINYTRAIN_TEST` hooks
+      (`TINYTRAIN_TEST_BUNDLE`, `TINYTRAIN_TEST_CSV`, `TINYTRAIN_TEST_EXPORT_DIR`, `TINYTRAIN_TEST_SAVE_PATH`)
+      in `apps/desktop/src/main/index.ts`; `scripts/verify_packaged.mjs` now enables export, runs predict,
+      and asserts preview rows.
 - [ ] Re-run the clean-directory / fresh-install offline checks after adding those flows.
 
 ## Priority 2.5 — UI/UX visibility backlog (no backend needed)
@@ -55,24 +55,22 @@ The engine already returns everything below; these are renderer-only improvement
 `styles.css`.
 
 ### Cross-view & shell
-- [ ] Persist view + settings across reloads via `localStorage` (dataset path, advanced options,
+- [x] Persist view + settings across reloads via `localStorage` (dataset path, advanced options,
       history filters, last bundle) so users don't re-enter state each launch.
-- [ ] Global engine status handling: when state is `starting`/`error`/`stopped`, show a blocking
-      banner with a **Retry** action instead of only the topbar pill; disable Train/Predict.
+- [x] Global engine status handling: when state is `starting`/`error`/`stopped`, show a blocking
+      banner with a **Retry** action and disable Train/Predict.
 - [ ] One consistent error surface (inline panel + toast) and an `aria-live="polite"` region for
       progress/errors; avoid duplicated `.error` blocks per panel.
-- [ ] Keyboard navigation for the top view tabs (arrow keys, roving `tabindex`, Home/End) and
-      focus management when switching views (move focus to the new card heading).
+- [x] Keyboard navigation for the top view tabs (arrow keys, roving `tabindex`, Home/End) and
+      focus management when switching views (moves focus to the new card heading).
 - [ ] Topbar gets crowded at ~800px (brand + 3 tabs + engine pill). Add a responsive collapse
       (icon-only tabs already at 620px; verify 700–900px) and hide `pill-meta` earlier.
-- [ ] Loading skeletons for Predict/History first paint (History already spins the Apply button;
-      add row skeletons) and disabled states while engine is not ready.
-- [ ] Deep-link CTAs: **Result → Predict** (prefill bundle path), **History → Configure**
+- [x] Loading skeletons for Predict/History first paint and disabled states while engine is not ready.
+- [x] Deep-link CTAs: **Result → Predict** (prefill bundle path), **History → Configure**
       ("train like this"), **History → open artifacts**.
-- [ ] Copy-to-clipboard on paths, job ids, and tuning params (small copy icon + toast).
-- [ ] Confirm before destructive actions: delete a history run currently happens instantly — add a
-      confirm popover or an undo toast.
-- [ ] `Ctrl/Cmd+Enter` to run Train (and Predict); document shortcuts in a small help popover.
+- [x] Copy-to-clipboard on paths, job ids, and tuning params (small copy icon + toast).
+- [x] Confirm before destructive actions: delete a history run requires a confirm step.
+- [x] `Ctrl/Cmd+Enter` to run Train (and Predict); documented in a help popover.
 
 ### Dataset view (visibility of data)
 - [ ] Feature distribution mini-charts in the Dataset card: numeric histograms/sparklines and
@@ -80,78 +78,86 @@ The engine already returns everything below; these are renderer-only improvement
       contract if distribution stats are wanted).
 - [ ] Target/class balance indicator under stats (counts per class) for classification targets, and
       a "high-cardinality target" hint.
-- [ ] Make dataset warnings actionable: clicking a warning scrolls to / highlights that column in the
+- [x] Make dataset warnings actionable: clicking a warning scrolls to / highlights that column in the
       preview and feature pane.
-- [ ] Column search/filter box in the feature pane for wide CSVs; show "N of M shown".
+- [x] Column search/filter box in the feature pane for wide CSVs; show "N of M shown".
 - [ ] Inline per-column `rename`/`type` controls in the feature pane (today only in the advanced
       panel, easy to miss). Keep advanced panel as the power view.
 - [ ] Per-column hover tooltip with min/max/mean/unique/missing (needs profile stats) and target
       highlight.
 
 ### Configure view
-- [ ] "Reset advanced to defaults" button; show a changed-from-default marker on the advanced
+- [x] "Reset advanced to defaults" button; show a changed-from-default marker on the advanced
       summary.
-- [ ] Tooltip/help text for each advanced option (CV, tuning, calibration, class weight, budget)
+- [x] Tooltip/help text for each advanced option (CV, tuning, calibration, class weight, budget)
       explaining trade-offs and cost.
-- [ ] Inline validation instead of silent clamps (e.g. test split 5–50%, folds 2–10, iterations ≥1)
+- [x] Inline validation instead of silent clamps (e.g. test split 5–50%, folds 2–10, iterations ≥1)
       with a visible message.
-- [ ] Model cards: capability chips (supports calibration / class weights / tuning / CV), a
+- [x] Model cards: capability chips (supports calibration / class weights / tuning / CV), a
       "recommended for this task/size" hint, and disable models the engine can't run.
-- [ ] Respect engine `capabilities` from the handshake: hide/disable advanced options the engine
+- [x] Respect engine `capabilities` from the handshake: hide/disable advanced options the engine
       doesn't advertise.
-- [ ] Live estimate of train/test row counts as the split changes, and resolved export filename.
+- [x] Live estimate of train/test row counts as the split changes, and resolved export filename.
 
 ### Result view
-- [ ] **Confusion matrix heatmap** (data already in `metrics.confusionMatrix`) with row/column labels
+- [x] **Confusion matrix heatmap** (data already in `metrics.confusionMatrix`) with row/column labels
       and a legend.
-- [ ] ROC/calibration charts: add axis labels, 0.0/0.5/1.0 ticks, and a numeric text summary for
-      screen readers (SVGs are currently `aria-hidden` with no fallback).
-- [ ] Per-fold CV scores list/sparkline (currently only mean±std) so variance is visible.
+- [x] ROC/calibration charts: axis labels, 0.0/0.5/1.0 ticks, and a numeric text summary for
+      screen readers.
+- [x] Per-fold CV scores list/sparkline (currently only mean±std) so variance is visible.
 - [ ] Tuning panel: show search space, best params **vs** defaults, and iterations/folds used.
-- [ ] Feature importance: add a sort toggle, show sign for linear models, and tooltips defining
+      (iterations/folds/scoring now shown; search space + defaults comparison still missing.)
+- [x] Feature importance: add a sort toggle, show sign for linear models, and tooltips defining
       permutation vs impurity importance.
 - [ ] Regression: residual histogram or predicted-vs-actual scatter (not just quantile chips).
-- [ ] Show run metadata (dataset path, target, class labels, timing, params) in a collapsible
+- [x] Show run metadata (dataset path, target, class labels, timing, params) in a collapsible
       summary; add "Export metrics JSON" and "Copy summary".
-- [ ] "Predict with this bundle" CTA from the result card when a bundle was exported.
+- [x] "Predict with this bundle" CTA from the result card when a bundle was exported.
 
 ### Predict view
-- [ ] After choosing a bundle, show its metadata (task, target, feature list, labels, classes) so
+- [x] After choosing a bundle, show its metadata (task, target, feature list, labels, classes) so
       users know what they loaded before scoring.
-- [ ] Drag-and-drop CSV support (reuse the global file-drop pattern) in addition to the picker.
-- [ ] Prediction column-override editor (engine `columns` is already supported by the request).
-- [ ] Visualize probabilities: per-class bars and highlight the predicted class / confidence.
-- [ ] Preflight: warn about missing required feature columns or unexpected extras before running.
-- [ ] Paginate larger previews (currently capped by `previewLimit`) and show "showing N of M".
-- [ ] After writing a CSV, add "Open output folder" / "Open file" actions and a toast with the path.
+- [x] Drag-and-drop CSV support in addition to the picker.
+- [x] Prediction column-override editor (engine `columns` is already supported by the request).
+- [x] Visualize probabilities: per-class bars and highlight the predicted class / confidence.
+- [x] Preflight: warn about missing required feature columns or unexpected extras before running.
+- [x] Paginate larger previews ("showing N of M") with a controlled `previewLimit`.
+- [x] After writing a CSV, add "Open output folder" / "Open file" actions and a toast with the path.
 
 ### History view
-- [ ] Auto-apply filters with a short debounce (or make the explicit Apply flow clearer); show an
-      active-filter chip row with one-click clearing.
-- [ ] Sortable columns (date, model, metric, timing) and relative timestamps ("2m ago").
-- [ ] Row detail drawer: metrics, CV, tuning, per-class, artifacts, and a copyable bundle path.
-- [ ] Per-row quick actions: open artifact folder, "train like this", delete (with confirm/undo).
-- [ ] Show CV score (and Brier for classification) in the table, not just the primary metric.
-- [ ] Compare two selected runs side-by-side (metric deltas) — high-value for iteration.
-- [ ] Empty state CTA: "Train your first model" that jumps to the Train view.
+- [x] Auto-apply filters with a short debounce; show an active-filter chip row with one-click
+      clearing.
+- [x] Sortable columns (date, model, metric, timing) and relative timestamps ("2m ago").
+- [x] Row detail drawer: metrics, CV, tuning, artifacts, and a copyable bundle path.
+- [x] Per-row quick actions: open artifact folder, "train like this", delete (with confirm).
+- [x] Show CV score (and Brier for classification) in the table, not just the primary metric.
+- [x] Compare two selected runs side-by-side (metric deltas) — high-value for iteration.
+- [x] Empty state CTA: "Train your first model" that jumps to the Train view.
 
 ### Progress & feedback
-- [ ] ETA + elapsed time and a phase timeline (`validating → loading → preprocessing → fitting →
-      tuning / cross_validation → evaluating → writing → done`).
-- [ ] Persistent job indicator: a mini progress chip in the topbar visible from any view, with
+- [x] ETA + elapsed time and a phase timeline.
+- [x] Persistent job indicator: a mini progress chip in the topbar visible from any view, with
       Cancel available without switching back to Train.
-- [ ] Completed/failed/cancelled toasts link to the relevant Result/History entry.
+- [x] Completed toasts link to the relevant Result entry.
 
 ### Accessibility & tables
-- [ ] `aria-live` announcements for progress milestones and errors; `role="alert"` on errors.
-- [ ] Table `<caption>` + `scope="col"` on all data tables (preview, per-class, history).
+- [x] `aria-live` announcements for progress milestones and errors; `role="alert"` on errors.
+- [x] Table `<caption>` + `scope="col"` on all data tables (preview, per-class, confusion, history,
+      predict).
 - [ ] Contrast/legibility audit of muted text (`--muted`) and warning colors on dark backgrounds.
-- [ ] Verify reduced-motion still disables the new chart/bar animations and `@number-flow`.
+- [x] Verify reduced-motion still disables the new chart/bar animations and `@number-flow`.
 
 ### Quick wins (low risk, do first)
-- Persist view + advanced options; confirm-delete runs; bundle metadata summary on Predict;
-  "Predict with bundle" CTA; reset-advanced; copy paths; axis labels on charts; debounced history
-  auto-apply; confusion-matrix heatmap.
+- [x] Persist view + advanced options
+- [x] Confirm-delete runs
+- [x] Bundle metadata summary on Predict
+- [x] "Predict with bundle" CTA
+- [x] Reset advanced to defaults
+- [x] Copy paths / job ids / tuning params
+- [x] Axis labels + screen-reader summaries on charts
+- [x] Debounced history auto-apply
+- [x] Confusion-matrix heatmap
+- [x] Run details + Copy summary + Export metrics JSON
 
 ## Priority 3 — Code signing (blocked: needs a certificate)
 
