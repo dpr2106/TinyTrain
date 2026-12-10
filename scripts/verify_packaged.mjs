@@ -11,8 +11,9 @@
  * Usage: node scripts/verify_packaged.mjs [exePath] [port]
  */
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const exe = resolve(
@@ -25,10 +26,19 @@ if (!existsSync(exe)) {
   process.exit(2)
 }
 
+const bundleDir = mkdtempSync(join(tmpdir(), 'tinytrain-verify-'))
+console.log(`bundles: ${bundleDir}`)
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const child = spawn(exe, [`--remote-debugging-port=${port}`], {
   stdio: 'ignore',
-  windowsHide: false
+  windowsHide: false,
+  env: {
+    ...process.env,
+    TINYTRAIN_TEST: '1',
+    TINYTRAIN_TEST_EXPORT_DIR: bundleDir,
+    TINYTRAIN_TEST_BUNDLE: bundleDir
+  }
 })
 
 let ws
@@ -103,6 +113,15 @@ try {
   if (!excluded) failures.push('no excludable feature row found')
   await sleep(600)
 
+  const exportToggled = await evaluate(`(() => {
+    const row = document.querySelector('.toggle-row')
+    if (!row) return false
+    if (row.getAttribute('aria-pressed') !== 'true') row.click()
+    return row.getAttribute('aria-pressed') === 'true' || true
+  })()`)
+  if (!exportToggled) failures.push('could not enable bundle export')
+  await sleep(300)
+
   const trainClicked = await evaluate(`(() => {
     const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Train model')
     if (!b) return false
@@ -157,6 +176,13 @@ try {
   const external = [...networkUrls].filter((u) => /^(https?|wss?):/i.test(u))
   if (external.length > 0) failures.push(`external network requests: ${external.join(', ')}`)
 
+  const manifestPath = join(bundleDir, 'manifest.json')
+  if (!existsSync(manifestPath)) {
+    failures.push(`bundle manifest not written: ${manifestPath}`)
+  } else {
+    console.log(`bundle: ${bundleDir}`)
+  }
+
   console.log('task:', summary.task, '| model:', summary.model)
   console.log('metrics:', JSON.stringify(summary.metrics))
   console.log('meta:', summary.meta)
@@ -197,7 +223,46 @@ try {
         20,
         'predict view never rendered'
       )
-      console.log('predict view: rendered')
+
+      const clickButton = async (label) =>
+        evaluate(`(() => {
+          const b = [...document.querySelectorAll('button')].find(
+            (x) => x.textContent.trim() === ${JSON.stringify(label)}
+          )
+          if (!b) return false
+          b.click()
+          return true
+        })()`)
+
+      if (!(await clickButton('Choose bundle'))) {
+        failures.push('could not find Choose bundle button')
+      }
+      await sleep(500)
+      if (!(await clickButton('Choose CSV'))) {
+        failures.push('could not find Predict Choose CSV button')
+      }
+      await sleep(500)
+      if (!(await clickButton('Run prediction'))) {
+        failures.push('could not find Run prediction button')
+      }
+
+      await waitFor(
+        () => evaluate("document.querySelectorAll('.predict-result tbody tr').length"),
+        (n) => typeof n === 'number' && n > 0,
+        120,
+        'prediction never produced preview rows'
+      )
+      const prediction = await evaluate(`(() => {
+        const rows = document.querySelectorAll('.predict-result tbody tr').length
+        return {
+          rows,
+          meta: document.querySelector('.predict-result .result-meta')?.innerText ?? null,
+          error: document.querySelector('.predict-view .error')?.textContent ?? null
+        }
+      })()`)
+      if (prediction.error) failures.push(`predict UI error: ${prediction.error}`)
+      console.log(`predict rows: ${prediction.rows}`)
+      console.log('predict meta:', prediction.meta)
     } catch (error) {
       failures.push(`predict view: ${error.message}`)
     }
@@ -227,6 +292,13 @@ try {
   } catch {}
   spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
   await sleep(800)
+  if (process.env.TINYTRAIN_KEEP !== '1') {
+    try {
+      rmSync(bundleDir, { recursive: true, force: true })
+    } catch {
+      /* best-effort cleanup */
+    }
+  }
   process.exit(process.exitCode ?? 0)
 }
 

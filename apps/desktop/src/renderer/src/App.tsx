@@ -6,6 +6,7 @@ import {
   type Variants
 } from 'framer-motion'
 import {
+  ArrowRight,
   BadgeCheck,
   AlertTriangle,
   Boxes,
@@ -15,16 +16,20 @@ import {
   ChevronDown,
   CircleDot,
   CircleX,
+  Copy,
   Cpu,
   Database,
+  Download,
   EyeOff,
   FileSpreadsheet,
   FileText,
   FolderDown,
   FolderOpen,
   Hash,
+  HelpCircle,
   History,
   Info,
+  Keyboard,
   Layers,
   LayoutGrid,
   LoaderCircle,
@@ -55,9 +60,11 @@ import { Toaster, toast } from 'sonner'
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
@@ -66,13 +73,23 @@ import type {
   ColumnOverride,
   DatasetPreview,
   DatasetProfile,
-  EngineErrorInfo,
-  PreviewCell,
   Task
 } from '../../shared/types'
 import ParticleField from './ParticleField'
 import PredictPanel from './PredictPanel'
 import HistoryPanel from './HistoryPanel'
+import CopyButton from './components/CopyButton'
+import {
+  asNumber,
+  fixed,
+  formatCell,
+  formatDuration,
+  friendlyError,
+  pct,
+  prettyModel
+} from './lib/format'
+import { readStorage, writeStorage } from './lib/storage'
+import { buildMetricsExport, buildRunSummary } from './lib/summary'
 
 type Json = Record<string, any>
 type InferredTask = 'classification' | 'regression'
@@ -98,6 +115,62 @@ interface ModelMeta {
   icon: LucideIcon
   task: InferredTask
   trait: string
+}
+
+interface PersistedSettings {
+  exportEnabled: boolean
+  showAdvanced: boolean
+  testSize: number
+  seed: number
+  cvFolds: number
+  tune: boolean
+  tuneIterations: number
+  tuneFolds: number
+  classWeight: ClassWeight
+  calibration: Calibration
+  calibrationFolds: number
+  maxSeconds: number
+  overrides: Record<string, ColumnOverride>
+}
+
+interface PersistedDataset {
+  datasetPath: string | null
+  target: string
+  excluded: string[]
+  task: Task
+  model: string
+}
+
+const DEFAULT_SETTINGS: PersistedSettings = {
+  exportEnabled: false,
+  showAdvanced: false,
+  testSize: 0.2,
+  seed: 42,
+  cvFolds: 0,
+  tune: false,
+  tuneIterations: 12,
+  tuneFolds: 3,
+  classWeight: 'none',
+  calibration: 'none',
+  calibrationFolds: 3,
+  maxSeconds: 0,
+  overrides: {}
+}
+
+const DEFAULT_DATASET: PersistedDataset = {
+  datasetPath: null,
+  target: '',
+  excluded: [],
+  task: 'auto',
+  model: ''
+}
+
+const SETTINGS_KEY = 'tinytrain.settings'
+const DATASET_KEY = 'tinytrain.dataset'
+const VIEW_KEY = 'tinytrain.view'
+
+function isView(value: unknown): value is AppView {
+  return value === 'train' || value === 'predict' || value === 'history'
 }
 
 const TASKS: Array<{ value: Task; label: string }> = [
@@ -153,6 +226,24 @@ const MODEL_META: Record<string, ModelMeta> = {
 
 const PREVIEW_ROWS = 12
 const EASE: [number, number, number, number] = [0.2, 0.8, 0.2, 1]
+const VIEW_ORDER: AppView[] = ['train', 'predict', 'history']
+
+const VIEW_TABS: Array<{ id: AppView; label: string; hint: string; icon: LucideIcon }> = [
+  { id: 'train', label: 'Train', hint: 'Profile a CSV and fit a model', icon: Play },
+  { id: 'predict', label: 'Predict', hint: 'Score new rows with a bundle', icon: Sparkles },
+  { id: 'history', label: 'History', hint: 'Review and compare past runs', icon: History }
+]
+
+const TRAIN_PHASES: Array<{ key: string; label: string; at: number }> = [
+  { key: 'validating', label: 'Validate', at: 0.05 },
+  { key: 'preprocessing', label: 'Prep', at: 0.25 },
+  { key: 'tuning', label: 'Tune', at: 0.35 },
+  { key: 'fitting', label: 'Fit', at: 0.6 },
+  { key: 'cross_validation', label: 'CV', at: 0.85 },
+  { key: 'evaluating', label: 'Score', at: 0.9 },
+  { key: 'writing', label: 'Write', at: 0.95 },
+  { key: 'done', label: 'Done', at: 1 }
+]
 
 const heroContainer: Variants = {
   hidden: {},
@@ -194,13 +285,6 @@ const metricsItem: Variants = {
   }
 }
 
-function prettyModel(id: string): string {
-  return id
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-}
-
 function modelMeta(id: string): ModelMeta {
   return (
     MODEL_META[id] ?? {
@@ -219,49 +303,6 @@ function parseModels(handshake: Json | null): string[] {
   return Array.isArray(models)
     ? models.filter((item): item is string => typeof item === 'string')
     : []
-}
-
-function asNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-function formatCell(value: PreviewCell | undefined): string {
-  if (value === null || value === undefined) {
-    return '—'
-  }
-  if (typeof value === 'boolean') {
-    return value ? 'true' : 'false'
-  }
-  return String(value)
-}
-
-function pct(value: unknown): string {
-  const numeric = asNumber(value)
-  return numeric === null ? '—' : `${(numeric * 100).toFixed(1)}%`
-}
-
-function fixed(value: unknown, digits = 3): string {
-  const numeric = asNumber(value)
-  return numeric === null ? '—' : numeric.toFixed(digits)
-}
-
-function friendlyError(info: EngineErrorInfo): string {
-  switch (info.kind) {
-    case 'dataset.not_found':
-      return 'That file could not be found. It may have been moved, renamed, or deleted.'
-    case 'dataset.empty':
-      return 'That file has no rows to train on.'
-    case 'dataset.parse_error':
-      return info.message || 'That file could not be parsed as a CSV.'
-    case 'model.incompatible':
-      return 'That model does not support the selected task. Choose a different model or task.'
-    case 'training.insufficient_data':
-      return info.message || 'There is not enough usable data to train this model.'
-    case 'training.cancelled':
-      return 'Training was cancelled.'
-    default:
-      return info.message
-  }
 }
 
 function Tip({ label, children }: { label: string; children: ReactNode }): JSX.Element {
@@ -436,19 +477,34 @@ function toPoints(xs: unknown[], ys: unknown[], invertY = false): Array<[number,
 
 function PathChart({
   points,
-  diagonal
+  diagonal,
+  xLabel,
+  yLabel,
+  summary
 }: {
   points: Array<[number, number]>
   diagonal?: boolean
+  xLabel?: string
+  yLabel?: string
+  summary?: string
 }): JSX.Element {
   const path = points
     .map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`)
     .join(' ')
   return (
-    <svg viewBox="0 0 100 100" className="curve-chart" aria-hidden="true">
-      {diagonal && <line x1={0} y1={100} x2={100} y2={0} className="curve-diagonal" />}
-      {path && <path d={path} className="curve-line" />}
-    </svg>
+    <div className="curve-figure">
+      <svg
+        viewBox="0 0 100 100"
+        className="curve-chart"
+        role="img"
+        aria-label={summary ?? `${yLabel ?? 'y'} vs ${xLabel ?? 'x'}`}
+      >
+        {diagonal && <line x1={0} y1={100} x2={100} y2={0} className="curve-diagonal" />}
+        {path && <path d={path} className="curve-line" />}
+      </svg>
+      {yLabel && <span className="axis-label axis-y">{yLabel}</span>}
+      {xLabel && <span className="axis-label axis-x">{xLabel}</span>}
+    </div>
   )
 }
 
@@ -505,46 +561,107 @@ function StepRail({ stage }: { stage: 1 | 2 | 3 }): JSX.Element {
 
 export default function App(): JSX.Element {
   const reduceMotion = useReducedMotion()
-  const [view, setView] = useState<AppView>('train')
+  const savedSettings = useMemo<PersistedSettings>(() => {
+    const raw = readStorage<Partial<PersistedSettings> | null>(SETTINGS_KEY, DEFAULT_SETTINGS) ?? DEFAULT_SETTINGS
+    return {
+      ...DEFAULT_SETTINGS,
+      ...raw,
+      exportEnabled: Boolean(raw.exportEnabled),
+      showAdvanced: Boolean(raw.showAdvanced),
+      testSize: typeof raw.testSize === 'number' ? raw.testSize : DEFAULT_SETTINGS.testSize,
+      seed: typeof raw.seed === 'number' ? raw.seed : DEFAULT_SETTINGS.seed,
+      cvFolds: typeof raw.cvFolds === 'number' ? raw.cvFolds : DEFAULT_SETTINGS.cvFolds,
+      tune: Boolean(raw.tune),
+      tuneIterations:
+        typeof raw.tuneIterations === 'number'
+          ? raw.tuneIterations
+          : DEFAULT_SETTINGS.tuneIterations,
+      tuneFolds: typeof raw.tuneFolds === 'number' ? raw.tuneFolds : DEFAULT_SETTINGS.tuneFolds,
+      classWeight: raw.classWeight === 'balanced' ? 'balanced' : 'none',
+      calibration:
+        raw.calibration === 'sigmoid' || raw.calibration === 'isotonic'
+          ? raw.calibration
+          : 'none',
+      calibrationFolds:
+        typeof raw.calibrationFolds === 'number'
+          ? raw.calibrationFolds
+          : DEFAULT_SETTINGS.calibrationFolds,
+      maxSeconds:
+        typeof raw.maxSeconds === 'number' ? raw.maxSeconds : DEFAULT_SETTINGS.maxSeconds,
+      overrides:
+        raw.overrides && typeof raw.overrides === 'object'
+          ? (raw.overrides as Record<string, ColumnOverride>)
+          : {}
+    }
+  }, [])
+  const savedDataset = useMemo<PersistedDataset>(() => {
+    const raw = readStorage<Partial<PersistedDataset> | null>(DATASET_KEY, DEFAULT_DATASET) ?? DEFAULT_DATASET
+    return {
+      ...DEFAULT_DATASET,
+      ...raw,
+      datasetPath: typeof raw.datasetPath === 'string' ? raw.datasetPath : null,
+      target: typeof raw.target === 'string' ? raw.target : '',
+      excluded: Array.isArray(raw.excluded)
+        ? raw.excluded.filter((name): name is string => typeof name === 'string')
+        : [],
+      model: typeof raw.model === 'string' ? raw.model : '',
+      task: raw.task === 'classification' || raw.task === 'regression' ? raw.task : 'auto'
+    }
+  }, [])
+  const savedView = useMemo(() => readStorage<unknown>(VIEW_KEY, 'train'), [])
+  const [view, setView] = useState<AppView>(isView(savedView) ? savedView : 'train')
   const [status, setStatus] = useState<Json | null>(null)
   const [handshake, setHandshake] = useState<Json | null>(null)
   const [models, setModels] = useState<string[]>([])
-  const [model, setModel] = useState('')
-  const [task, setTask] = useState<Task>('auto')
+  const [model, setModel] = useState(savedDataset.model)
+  const [task, setTask] = useState<Task>(savedDataset.task)
 
-  const [datasetPath, setDatasetPath] = useState<string | null>(null)
+  const [datasetPath, setDatasetPath] = useState<string | null>(savedDataset.datasetPath)
   const [profile, setProfile] = useState<DatasetProfile | null>(null)
   const [preview, setPreview] = useState<DatasetPreview | null>(null)
-  const [target, setTarget] = useState('')
-  const [excluded, setExcluded] = useState<string[]>([])
+  const [target, setTarget] = useState(savedDataset.target)
+  const [excluded, setExcluded] = useState<string[]>(savedDataset.excluded)
   const [inspecting, setInspecting] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [featureFilter, setFeatureFilter] = useState('')
+  const [highlightColumn, setHighlightColumn] = useState<string | null>(null)
 
-  const [exportEnabled, setExportEnabled] = useState(false)
+  const [exportEnabled, setExportEnabled] = useState(savedSettings.exportEnabled)
   const [exportDir, setExportDir] = useState<string | null>(null)
 
-  const [showAdvanced, setShowAdvanced] = useState(false)
-  const [testSize, setTestSize] = useState(0.2)
-  const [seed, setSeed] = useState(42)
-  const [cvFolds, setCvFolds] = useState(0)
-  const [tune, setTune] = useState(false)
-  const [tuneIterations, setTuneIterations] = useState(12)
-  const [tuneFolds, setTuneFolds] = useState(3)
-  const [classWeight, setClassWeight] = useState<ClassWeight>('none')
-  const [calibration, setCalibration] = useState<Calibration>('none')
-  const [calibrationFolds, setCalibrationFolds] = useState(3)
-  const [maxSeconds, setMaxSeconds] = useState(0)
-  const [overrides, setOverrides] = useState<Record<string, ColumnOverride>>({})
+  const [showAdvanced, setShowAdvanced] = useState(savedSettings.showAdvanced)
+  const [testSize, setTestSize] = useState(savedSettings.testSize)
+  const [seed, setSeed] = useState(savedSettings.seed)
+  const [cvFolds, setCvFolds] = useState(savedSettings.cvFolds)
+  const [tune, setTune] = useState(savedSettings.tune)
+  const [tuneIterations, setTuneIterations] = useState(savedSettings.tuneIterations)
+  const [tuneFolds, setTuneFolds] = useState(savedSettings.tuneFolds)
+  const [classWeight, setClassWeight] = useState<ClassWeight>(savedSettings.classWeight)
+  const [calibration, setCalibration] = useState<Calibration>(savedSettings.calibration)
+  const [calibrationFolds, setCalibrationFolds] = useState(savedSettings.calibrationFolds)
+  const [maxSeconds, setMaxSeconds] = useState(savedSettings.maxSeconds)
+  const [overrides, setOverrides] = useState<Record<string, ColumnOverride>>(
+    savedSettings.overrides
+  )
 
   const [progress, setProgress] = useState<ProgressState | null>(null)
   const [result, setResult] = useState<Json | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const [showHelp, setShowHelp] = useState(false)
+  const [importanceOrder, setImportanceOrder] = useState<'abs' | 'signed'>('abs')
+  const [predictBundle, setPredictBundle] = useState<{ path: string; token: number } | null>(
+    null
+  )
 
   const appRef = useRef<HTMLDivElement>(null)
   const pointerFrame = useRef<number | null>(null)
+  const navRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const startedAt = useRef<number | null>(null)
+  const restoredRef = useRef(false)
 
   const handlePointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -585,6 +702,22 @@ export default function App(): JSX.Element {
     }
   }, [])
 
+  const refreshHandshake = useCallback(async (): Promise<void> => {
+    const value = await window.tinytrain.handshake()
+    const payload = value as Json
+    setHandshake(payload)
+    const available = parseModels(payload)
+    setModels(available)
+    setModel((current) => {
+      if (current && available.includes(current)) {
+        return current
+      }
+      return available.includes('logistic_regression')
+        ? 'logistic_regression'
+        : (available[0] ?? '')
+    })
+  }, [])
+
   useEffect(() => {
     const offStatus = window.tinytrain.onStatus((value) => setStatus(value as Json))
     const offEvent = window.tinytrain.onEvent((value) => {
@@ -597,79 +730,197 @@ export default function App(): JSX.Element {
       .getStatus()
       .then((value) => setStatus(value as Json))
       .catch(() => undefined)
-    window.tinytrain
-      .handshake()
-      .then((value) => {
-        const payload = value as Json
-        setHandshake(payload)
-        const available = parseModels(payload)
-        setModels(available)
-        setModel((current) => {
-          if (current) {
-            return current
-          }
-          return available.includes('logistic_regression')
-            ? 'logistic_regression'
-            : (available[0] ?? '')
-        })
-      })
-      .catch((err: unknown) => setError(String(err)))
+    refreshHandshake().catch((err: unknown) => setError(String(err)))
     return () => {
       offStatus()
       offEvent()
     }
-  }, [])
+  }, [refreshHandshake])
 
-  const inspect = useCallback(async (path: string): Promise<void> => {
-    setInspecting(true)
-    setPreviewing(true)
+  useEffect(() => {
+    writeStorage(VIEW_KEY, view)
+    const heading = document.getElementById(`view-heading-${view}`)
+    heading?.focus({ preventScroll: true })
+  }, [view])
+
+  useEffect(() => {
+    writeStorage(SETTINGS_KEY, {
+      exportEnabled,
+      showAdvanced,
+      testSize,
+      seed,
+      cvFolds,
+      tune,
+      tuneIterations,
+      tuneFolds,
+      classWeight,
+      calibration,
+      calibrationFolds,
+      maxSeconds,
+      overrides
+    })
+  }, [
+    exportEnabled,
+    showAdvanced,
+    testSize,
+    seed,
+    cvFolds,
+    tune,
+    tuneIterations,
+    tuneFolds,
+    classWeight,
+    calibration,
+    calibrationFolds,
+    maxSeconds,
+    overrides
+  ])
+
+  useEffect(() => {
+    writeStorage(DATASET_KEY, {
+      datasetPath,
+      target,
+      excluded,
+      task,
+      model
+    })
+  }, [datasetPath, target, excluded, task, model])
+
+  useEffect(() => {
+    if (!running) {
+      startedAt.current = null
+      return
+    }
+    startedAt.current = Date.now()
+    setElapsed(0)
+    const timer = window.setInterval(() => {
+      setElapsed(Date.now() - (startedAt.current ?? Date.now()))
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [running])
+
+  const restartEngine = useCallback(async (): Promise<void> => {
     setError(null)
-    setNotice(null)
-    setResult(null)
-    setProgress(null)
-    setProfile(null)
-    setPreview(null)
-    setTarget('')
-    setExcluded([])
-    setOverrides({})
-
-    const inspectPromise = window.tinytrain.inspectDataset({ path })
-    const previewPromise = window.tinytrain.previewDataset({ path, limit: PREVIEW_ROWS })
-
+    setStatus({ state: 'restarting…' } as Json)
     try {
-      const response = await inspectPromise
-      if (response.ok) {
-        setProfile(response.profile)
-        const suggested =
-          response.profile.suggestedTarget ?? response.profile.columns[0]?.name ?? ''
-        setTarget(suggested)
-        toast.success('Dataset ready', {
-          description: `${response.profile.rows.toLocaleString()} rows · ${response.profile.columnCount} columns`
-        })
-      } else {
-        setDatasetPath(null)
-        const message = friendlyError(response.error)
-        setError(message)
-        toast.error('Could not read dataset', { description: message })
+      const response = await window.tinytrain.restartEngine()
+      if (!response.ok) {
+        throw new Error(friendlyError(response.error))
       }
+      await refreshHandshake()
+      toast.success('Engine restarted')
     } catch (err) {
-      setDatasetPath(null)
       setError(String(err))
-    } finally {
-      setInspecting(false)
+      toast.error('Could not restart engine', { description: String(err) })
     }
+  }, [refreshHandshake])
 
-    try {
-      const previewResponse = await previewPromise
-      if (previewResponse.ok) {
-        setPreview(previewResponse.preview)
+  const handleNavKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void => {
+      let next: number
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        next = (index + 1) % VIEW_ORDER.length
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        next = (index - 1 + VIEW_ORDER.length) % VIEW_ORDER.length
+      } else if (event.key === 'Home') {
+        next = 0
+      } else if (event.key === 'End') {
+        next = VIEW_ORDER.length - 1
+      } else {
+        return
       }
-    } catch {
-      // preview is best-effort; profiling still succeeded
-    } finally {
-      setPreviewing(false)
+      event.preventDefault()
+      setView(VIEW_ORDER[next]!)
+      navRefs.current[next]?.focus()
+    },
+    []
+  )
+
+  const inspect = useCallback(
+    async (
+      path: string,
+      restore?: { target?: string; excluded?: string[]; task?: Task; model?: string }
+    ): Promise<void> => {
+      setInspecting(true)
+      setPreviewing(true)
+      setError(null)
+      setNotice(null)
+      setResult(null)
+      setProgress(null)
+      setProfile(null)
+      setPreview(null)
+      setTarget('')
+      setExcluded([])
+      setOverrides({})
+      if (restore?.task) {
+        setTask(restore.task)
+      }
+      if (restore?.model) {
+        setModel(restore.model)
+      }
+
+      const inspectPromise = window.tinytrain.inspectDataset({ path })
+      const previewPromise = window.tinytrain.previewDataset({ path, limit: PREVIEW_ROWS })
+
+      try {
+        const response = await inspectPromise
+        if (response.ok) {
+          setProfile(response.profile)
+          const names = new Set(response.profile.columns.map((column) => column.name))
+          const suggested =
+            response.profile.suggestedTarget ?? response.profile.columns[0]?.name ?? ''
+          const nextTarget =
+            restore?.target && names.has(restore.target) ? restore.target : suggested
+          setTarget(nextTarget)
+          setExcluded(
+            (restore?.excluded ?? []).filter(
+              (name) => name !== nextTarget && names.has(name)
+            )
+          )
+          toast.success('Dataset ready', {
+            description: `${response.profile.rows.toLocaleString()} rows · ${response.profile.columnCount} columns`
+          })
+        } else {
+          setDatasetPath(null)
+          const message = friendlyError(response.error)
+          setError(message)
+          toast.error('Could not read dataset', { description: message })
+        }
+      } catch (err) {
+        setDatasetPath(null)
+        setError(String(err))
+      } finally {
+        setInspecting(false)
+      }
+
+      try {
+        const previewResponse = await previewPromise
+        if (previewResponse.ok) {
+          setPreview(previewResponse.preview)
+        }
+      } catch {
+        // preview is best-effort; profiling still succeeded
+      } finally {
+        setPreviewing(false)
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (restoredRef.current) {
+      return
     }
-  }, [])
+    restoredRef.current = true
+    if (!savedDataset.datasetPath) {
+      return
+    }
+    void inspect(savedDataset.datasetPath, {
+      target: savedDataset.target || undefined,
+      excluded: savedDataset.excluded,
+      task: savedDataset.task,
+      model: savedDataset.model || undefined
+    })
+  }, [inspect, savedDataset])
 
   const chooseCsv = useCallback(async (): Promise<void> => {
     try {
@@ -748,6 +999,30 @@ export default function App(): JSX.Element {
     [target]
   )
 
+  const focusColumn = useCallback(
+    (name: string): void => {
+      setHighlightColumn(name)
+      window.requestAnimationFrame(() => {
+        const target = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-column]')
+        ).find((element) => element.dataset.column === name)
+        target?.scrollIntoView({
+          block: 'center',
+          behavior: reduceMotion ? 'auto' : 'smooth'
+        })
+      })
+    },
+    [reduceMotion]
+  )
+
+  useEffect(() => {
+    if (!highlightColumn) {
+      return
+    }
+    const timer = window.setTimeout(() => setHighlightColumn(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [highlightColumn])
+
   const handleTargetChange = useCallback((next: string): void => {
     setTarget(next)
     setExcluded((current) => current.filter((name) => name !== next))
@@ -800,12 +1075,167 @@ export default function App(): JSX.Element {
     }
   }, [])
 
+  const resetAdvanced = useCallback((): void => {
+    setTestSize(DEFAULT_SETTINGS.testSize)
+    setSeed(DEFAULT_SETTINGS.seed)
+    setCvFolds(DEFAULT_SETTINGS.cvFolds)
+    setTune(DEFAULT_SETTINGS.tune)
+    setTuneIterations(DEFAULT_SETTINGS.tuneIterations)
+    setTuneFolds(DEFAULT_SETTINGS.tuneFolds)
+    setClassWeight(DEFAULT_SETTINGS.classWeight)
+    setCalibration(DEFAULT_SETTINGS.calibration)
+    setCalibrationFolds(DEFAULT_SETTINGS.calibrationFolds)
+    setMaxSeconds(DEFAULT_SETTINGS.maxSeconds)
+    setOverrides({})
+  }, [])
+
+  const openPredict = useCallback((path: string): void => {
+    setPredictBundle({ path, token: Date.now() })
+    setView('predict')
+  }, [])
+
+  const trainLike = useCallback(
+    async (run: Json): Promise<void> => {
+      setView('train')
+      const path = typeof run['datasetPath'] === 'string' ? run['datasetPath'] : null
+      const runTask: Task =
+        run['task'] === 'classification' || run['task'] === 'regression'
+          ? run['task']
+          : 'auto'
+      if (path) {
+        setDatasetPath(path)
+        await inspect(path, {
+          target: typeof run['target'] === 'string' ? run['target'] : undefined,
+          task: runTask,
+          model: typeof run['model'] === 'string' ? run['model'] : undefined
+        })
+      }
+      if (typeof run['seed'] === 'number') {
+        setSeed(run['seed'])
+      }
+      if (typeof run['testSize'] === 'number') {
+        setTestSize(run['testSize'])
+      }
+      const options = run['options']
+      if (options && typeof options === 'object') {
+        const values = options as Json
+        if (values['classWeight'] === 'balanced' || values['classWeight'] === 'none') {
+          setClassWeight(values['classWeight'])
+        }
+        if (values['calibration'] && typeof values['calibration'] === 'object') {
+          const method = (values['calibration'] as Json)['method']
+          if (method === 'sigmoid' || method === 'isotonic') {
+            setCalibration(method)
+          }
+        }
+        if (values['columnOverrides'] && typeof values['columnOverrides'] === 'object') {
+          setOverrides(values['columnOverrides'] as Record<string, ColumnOverride>)
+        }
+      }
+      toast.success('Run settings loaded')
+    },
+    [inspect]
+  )
+
+  const state = status?.['state'] ? String(status['state']) : 'connecting…'
+  const engineReady = state === 'running' && Boolean(handshake)
+  const capabilityFlags = useMemo(() => {
+    const raw = (handshake?.['capabilities'] as Json | undefined) ?? {}
+    return {
+      crossValidation: raw['crossValidation'] !== false,
+      tuning: raw['tuning'] !== false,
+      calibration: raw['calibration'] !== false,
+      classWeights: raw['classWeights'] !== false,
+      columnOverrides: raw['columnOverrides'] !== false
+    }
+  }, [handshake])
+
+  const targetColumn = profile?.columns.find((column) => column.name === target)
+  const detectedTask = targetColumn?.inferredTask ?? null
+  const effectiveTask: InferredTask =
+    task === 'auto' ? (detectedTask ?? 'classification') : task
+  const featureColumns = profile
+    ? profile.columns.filter((column) => column.name !== target)
+    : []
+  const visibleFeatureColumns = useMemo(() => {
+    const query = featureFilter.trim().toLowerCase()
+    const columns = profile?.columns ?? []
+    return query ? columns.filter((column) => column.name.toLowerCase().includes(query)) : columns
+  }, [profile, featureFilter])
+  const includedCount = featureColumns.filter(
+    (column) => !excluded.includes(column.name)
+  ).length
+  const columnMeta = new Map(
+    (profile?.columns ?? []).map((column) => [column.name, column] as const)
+  )
+  const modelChoices = models
+    .filter((id) => modelMeta(id).task === effectiveTask)
+    .map((id) => ({ id, meta: modelMeta(id) }))
+  const activeModel = modelChoices.some(({ id }) => id === model)
+    ? model
+    : (modelChoices[0]?.id ?? '')
+  const recommendedModel = useMemo(() => {
+    const small = (profile?.rows ?? 0) < 500
+    if (effectiveTask === 'regression') {
+      return small ? 'ridge_regression' : 'hist_gradient_boosting_regressor'
+    }
+    return small ? 'logistic_regression' : 'hist_gradient_boosting_classifier'
+  }, [effectiveTask, profile?.rows])
+  const targetOptions = (profile?.columns ?? []).map((column) => ({
+    value: column.name,
+    label: column.name
+  }))
+  const testSizeValid =
+    Number.isFinite(testSize) && testSize >= 0.05 && testSize <= 0.5
+  const cvFoldsValid =
+    Number.isInteger(cvFolds) && cvFolds >= 0 && cvFolds <= 10 && cvFolds !== 1
+  const tuneValid =
+    !tune ||
+    (Number.isInteger(tuneIterations) &&
+      tuneIterations >= 1 &&
+      tuneIterations <= 100 &&
+      Number.isInteger(tuneFolds) &&
+      tuneFolds >= 2 &&
+      tuneFolds <= 10)
+  const calibrationValid =
+    calibration === 'none' ||
+    (Number.isInteger(calibrationFolds) && calibrationFolds >= 2 && calibrationFolds <= 10)
+  const validationError = !testSizeValid
+    ? 'Test split must be between 5% and 50%.'
+    : !cvFoldsValid
+      ? 'CV folds must be 0 (off) or between 2 and 10.'
+      : !tuneValid
+        ? 'Tuning needs 1–100 iterations and 2–10 folds.'
+        : !calibrationValid
+          ? 'Calibration folds must be between 2 and 10.'
+          : null
+  const advancedChanged =
+    testSize !== DEFAULT_SETTINGS.testSize ||
+    seed !== DEFAULT_SETTINGS.seed ||
+    cvFolds !== DEFAULT_SETTINGS.cvFolds ||
+    tune !== DEFAULT_SETTINGS.tune ||
+    tuneIterations !== DEFAULT_SETTINGS.tuneIterations ||
+    tuneFolds !== DEFAULT_SETTINGS.tuneFolds ||
+    classWeight !== DEFAULT_SETTINGS.classWeight ||
+    calibration !== DEFAULT_SETTINGS.calibration ||
+    calibrationFolds !== DEFAULT_SETTINGS.calibrationFolds ||
+    maxSeconds !== DEFAULT_SETTINGS.maxSeconds ||
+    Object.keys(overrides).length > 0
+  const canTrain =
+    engineReady &&
+    Boolean(datasetPath) &&
+    Boolean(target) &&
+    Boolean(activeModel) &&
+    !inspecting &&
+    includedCount > 0 &&
+    validationError === null
+
   const run = useCallback(async (): Promise<void> => {
     if (!datasetPath || !target) {
       setError('Choose a dataset and a target column first.')
       return
     }
-    if (!model) {
+    if (!activeModel) {
       setError('No model is available from the engine.')
       return
     }
@@ -825,7 +1255,7 @@ export default function App(): JSX.Element {
       const response = await window.tinytrain.train({
         datasetPath,
         target,
-        model,
+        model: activeModel,
         task,
         testSize,
         seed,
@@ -853,7 +1283,14 @@ export default function App(): JSX.Element {
         toast.success('Training complete', {
           description: `${String(payload['modelLabel'])} · ${
             isReg ? 'R²' : 'Accuracy'
-          } ${primaryText}`
+          } ${primaryText}`,
+          action: {
+            label: 'View result',
+            onClick: () =>
+              document
+                .getElementById('result-card')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
         })
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           confetti({
@@ -885,7 +1322,7 @@ export default function App(): JSX.Element {
     excluded,
     exportDir,
     exportEnabled,
-    model,
+    activeModel,
     target,
     task,
     testSize,
@@ -909,8 +1346,27 @@ export default function App(): JSX.Element {
     }
   }, [])
 
-  const state = status?.['state'] ? String(status['state']) : 'connecting…'
-  const engineReady = state === 'running' && Boolean(handshake)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setShowHelp(false)
+        return
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key === 'Enter' &&
+        view === 'train' &&
+        canTrain &&
+        !running
+      ) {
+        event.preventDefault()
+        void run()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canTrain, run, running, view])
+
   const metrics = (result?.['metrics'] as Json | undefined) ?? undefined
   const rows = (result?.['rows'] as Json | undefined) ?? undefined
   const artifacts = (result?.['artifacts'] as Json | undefined) ?? undefined
@@ -921,7 +1377,13 @@ export default function App(): JSX.Element {
     : Array.isArray(result?.['featureImportance'])
       ? (result['featureImportance'] as FeatureImportance[])
       : []
-  const importance: FeatureImportance[] = importanceSource.slice(0, 6)
+  const importance: FeatureImportance[] = [...importanceSource]
+    .sort((left, right) =>
+      importanceOrder === 'abs'
+        ? Math.abs(right.importance) - Math.abs(left.importance)
+        : right.importance - left.importance
+    )
+    .slice(0, 6)
   const hasPermutation = Array.isArray(result?.['permutationImportance'])
   const maxImportance = Math.max(1e-9, ...importance.map((entry) => Math.abs(entry.importance)))
   const crossValidation =
@@ -951,6 +1413,10 @@ export default function App(): JSX.Element {
     appliedCalibration && typeof appliedCalibration['method'] === 'string'
       ? String(appliedCalibration['method'])
       : null
+  const tuningJson =
+    tuningParams && Object.keys(tuningParams).length > 0
+      ? JSON.stringify(tuningParams, null, 2)
+      : null
 
   const rocCurve =
     metrics?.['rocCurve'] && typeof metrics['rocCurve'] === 'object'
@@ -977,6 +1443,29 @@ export default function App(): JSX.Element {
     metrics?.['perClass'] && typeof metrics['perClass'] === 'object'
       ? (metrics['perClass'] as Record<string, Json>)
       : null
+  const confusion =
+    metrics?.['confusionMatrix'] && typeof metrics['confusionMatrix'] === 'object'
+      ? (metrics['confusionMatrix'] as { labels?: unknown[]; matrix?: unknown[] })
+      : null
+  const confusionLabels =
+    confusion && Array.isArray(confusion.labels)
+      ? confusion.labels.map((label) => String(label))
+      : []
+  const confusionMatrix =
+    confusion && Array.isArray(confusion.matrix)
+      ? (confusion.matrix as unknown[][]).map((line) =>
+          Array.isArray(line) ? line.map((value) => asNumber(value) ?? 0) : []
+        )
+      : []
+  const confusionMax = Math.max(
+    1,
+    ...confusionMatrix.flat().map((value) => (typeof value === 'number' ? value : 0))
+  )
+  const cvScores = Array.isArray(crossValidation?.['scores'])
+    ? (crossValidation['scores'] as unknown[])
+        .map((score) => asNumber(score))
+        .filter((score): score is number => score !== null)
+    : []
   const residualQuantiles =
     metrics?.['residualQuantiles'] && typeof metrics['residualQuantiles'] === 'object'
       ? (metrics['residualQuantiles'] as Json)
@@ -988,47 +1477,61 @@ export default function App(): JSX.Element {
   const droppedRequested = Array.isArray(resultFeatures?.['droppedRequested'])
     ? (resultFeatures['droppedRequested'] as string[])
     : []
+  const resultTiming = asNumber(result?.['timingMs'])
+  const resultSeed = asNumber(result?.['seed'])
+  const tuningIterations = asNumber(tuning?.['iterations'])
+  const tuningFolds = asNumber(tuning?.['folds'])
+  const tuningScoring = typeof tuning?.['scoring'] === 'string' ? String(tuning['scoring']) : null
+  const summaryText = useMemo(() => (result ? buildRunSummary(result) : ''), [result])
 
-  const targetColumn = profile?.columns.find((column) => column.name === target)
-  const detectedTask = targetColumn?.inferredTask ?? null
-  const effectiveTask: InferredTask =
-    task === 'auto' ? (detectedTask ?? 'classification') : task
-  const featureColumns = profile
-    ? profile.columns.filter((column) => column.name !== target)
-    : []
-  const includedCount = featureColumns.filter(
-    (column) => !excluded.includes(column.name)
-  ).length
-  const columnMeta = new Map(
-    (profile?.columns ?? []).map((column) => [column.name, column] as const)
-  )
-  const modelChoices = models
-    .filter((id) => modelMeta(id).task === effectiveTask)
-    .map((id) => ({ id, meta: modelMeta(id) }))
-  const targetOptions = (profile?.columns ?? []).map((column) => ({
-    value: column.name,
-    label: column.name
-  }))
-  const canTrain =
-    engineReady &&
-    Boolean(datasetPath) &&
-    Boolean(target) &&
-    Boolean(model) &&
-    !inspecting &&
-    includedCount > 0
-
-  useEffect(() => {
-    if (models.length === 0) {
+  const copySummary = useCallback(async (): Promise<void> => {
+    if (!summaryText) {
       return
     }
-    const compatible = models.filter((id) => modelMeta(id).task === effectiveTask)
-    if (compatible.length === 0) {
+    try {
+      await window.tinytrain.copyText(summaryText)
+      toast.success('Run summary copied')
+    } catch (err) {
+      toast.error('Copy failed', { description: String(err) })
+    }
+  }, [summaryText])
+
+  const exportMetrics = useCallback(async (): Promise<void> => {
+    if (!result) {
       return
     }
-    setModel((current) => (compatible.includes(current) ? current : (compatible[0] ?? current)))
-  }, [effectiveTask, models])
+    try {
+      const jobId = typeof result['jobId'] === 'string' ? result['jobId'] : 'run'
+      const choice = await window.tinytrain.chooseSave({
+        title: 'Export run metrics',
+        defaultPath: `tinytrain-${jobId}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (choice.canceled || !choice.path) {
+        return
+      }
+      const response = await window.tinytrain.saveText({
+        path: choice.path,
+        contents: buildMetricsExport(result)
+      })
+      if (response.ok) {
+        toast.success('Metrics exported', { description: response.result.path })
+      } else {
+        toast.error('Export failed', { description: friendlyError(response.error) })
+      }
+    } catch (err) {
+      toast.error('Export failed', { description: String(err) })
+    }
+  }, [result])
 
   const stage: 1 | 2 | 3 = result ? 3 : profile ? 2 : 1
+  const progressFraction = progress
+    ? Math.max(0, Math.min(1, progress.progress))
+    : 0
+  const etaMs =
+    running && progress && progressFraction > 0.03 && progressFraction < 1
+      ? (elapsed * (1 - progressFraction)) / progressFraction
+      : null
   const isRegression = resultTask === 'regression'
   const primaryValue = isRegression
     ? asNumber(metrics?.['r2'])
@@ -1070,20 +1573,21 @@ export default function App(): JSX.Element {
                 <span className="brand-sub">offline ml studio</span>
               </div>
             </div>
-            <nav className="view-nav" aria-label="Workspace">
-              {(
-                [
-                  { id: 'train', label: 'Train', icon: Play },
-                  { id: 'predict', label: 'Predict', icon: Sparkles },
-                  { id: 'history', label: 'History', icon: History }
-                ] as Array<{ id: AppView; label: string; icon: LucideIcon }>
-              ).map(({ id, label, icon: Icon }) => (
+            <nav className="view-nav" role="tablist" aria-label="Workspace">
+              {VIEW_TABS.map(({ id, label, hint, icon: Icon }, index) => (
                 <button
                   key={id}
+                  ref={(node) => {
+                    navRefs.current[index] = node
+                  }}
                   type="button"
+                  role="tab"
                   className={`view-tab${view === id ? ' is-active' : ''}`}
                   onClick={() => setView(id)}
-                  aria-pressed={view === id}
+                  onKeyDown={(event) => handleNavKeyDown(event, index)}
+                  aria-selected={view === id}
+                  tabIndex={view === id ? 0 : -1}
+                  title={hint}
                 >
                   {view === id && (
                     <motion.span
@@ -1098,6 +1602,34 @@ export default function App(): JSX.Element {
               ))}
             </nav>
             <div className="topbar-right">
+              {running && (
+                <div className="job-chip" role="status" aria-live="polite">
+                  <LoaderCircle size={13} className="spin" />
+                  <span className="job-chip-text">
+                    {progress ? `${Math.round(progressFraction * 100)}%` : 'Starting…'}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-button job-chip-cancel"
+                    title="Cancel training"
+                    aria-label="Cancel training"
+                    onClick={() => void cancel()}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+              <Tip label="Keyboard shortcuts">
+                <button
+                  type="button"
+                  className={`icon-button help-button${showHelp ? ' is-active' : ''}`}
+                  aria-label="Keyboard shortcuts"
+                  aria-expanded={showHelp}
+                  onClick={() => setShowHelp((value) => !value)}
+                >
+                  <Keyboard size={16} />
+                </button>
+              </Tip>
               <Tip
                 label={`Engine ${state}${
                   handshake ? ` · v${String(handshake['engineVersion'])}` : ''
@@ -1123,6 +1655,56 @@ export default function App(): JSX.Element {
               </Tip>
             </div>
           </header>
+
+          {showHelp && (
+            <div className="help-popover" role="dialog" aria-label="Keyboard shortcuts">
+              <div className="help-head">
+                <h3>
+                  <HelpCircle size={15} /> Shortcuts
+                </h3>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Close shortcuts"
+                  onClick={() => setShowHelp(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <dl className="help-list">
+                <div>
+                  <dt>Ctrl/⌘ + Enter</dt>
+                  <dd>Train model (Train view)</dd>
+                </div>
+                <div>
+                  <dt>Ctrl/⌘ + Enter</dt>
+                  <dd>Run prediction (Predict view)</dd>
+                </div>
+                <div>
+                  <dt>← → / Home / End</dt>
+                  <dd>Move between views</dd>
+                </div>
+                <div>
+                  <dt>Esc</dt>
+                  <dd>Close this panel</dd>
+                </div>
+              </dl>
+            </div>
+          )}
+
+          {!engineReady && state !== 'connecting…' && (
+            <div className="status-banner" role="alert">
+              <WifiOff size={15} />
+              <span>Engine is {state}. Training and prediction are paused.</span>
+              <button
+                type="button"
+                className="btn btn-soft"
+                onClick={() => void restartEngine()}
+              >
+                <RotateCcw size={14} /> Restart engine
+              </button>
+            </div>
+          )}
 
           {view === 'train' ? (
             <>
@@ -1176,7 +1758,7 @@ export default function App(): JSX.Element {
                   <Cpu size={13} /> CPU-only
                 </span>
                 <span className="hero-chip">
-                  <Boxes size={13} /> 6 models
+                  <Boxes size={13} /> {models.length || 6} models
                 </span>
               </motion.div>
             </motion.div>
@@ -1192,7 +1774,7 @@ export default function App(): JSX.Element {
             transition={{ delay: 0.1, duration: 0.5, ease: EASE }}
           >
             <div className="card-head">
-              <h2>
+              <h2 id="view-heading-train" tabIndex={-1}>
                 <span className="step">01</span> <Database size={17} /> Dataset
               </h2>
               {profile && (
@@ -1290,10 +1872,23 @@ export default function App(): JSX.Element {
                       {profile.warnings.map((warning, index) => (
                         <li
                           key={`${warning.code}-${warning.column ?? index}`}
-                          className={`is-${warning.severity}`}
+                          className={`is-${warning.severity}${
+                            warning.column ? ' is-actionable' : ''
+                          }`}
                         >
-                          {warning.column ? <strong>{warning.column}: </strong> : null}
-                          {warning.message}
+                          {warning.column ? (
+                            <button
+                              type="button"
+                              className="warning-action"
+                              title={`Show ${warning.column}`}
+                              onClick={() => warning.column && focusColumn(warning.column)}
+                            >
+                              <strong>{warning.column}: </strong>
+                              {warning.message}
+                            </button>
+                          ) : (
+                            warning.message
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -1325,6 +1920,9 @@ export default function App(): JSX.Element {
                           transition={{ duration: 0.25 }}
                         >
                           <table className="preview-table">
+                            <caption className="sr-only">
+                              Dataset preview, {preview.rows.length} of {profile.rows} rows
+                            </caption>
                             <thead>
                               <tr>
                                 {preview.columns.map((name) => {
@@ -1334,9 +1932,10 @@ export default function App(): JSX.Element {
                                   return (
                                     <th
                                       key={name}
+                                      data-column={name}
                                       className={`${isTarget ? 'is-target' : ''}${
                                         isExcluded ? ' is-excluded' : ''
-                                      }`}
+                                      }${highlightColumn === name ? ' is-highlighted' : ''}`}
                                     >
                                       <span className="col-head">
                                         <span
@@ -1368,7 +1967,7 @@ export default function App(): JSX.Element {
                                         key={name}
                                         className={`${isTarget ? 'is-target' : ''}${
                                           isExcluded ? ' is-excluded' : ''
-                                        }`}
+                                        }${highlightColumn === name ? ' is-highlighted' : ''}`}
                                         title={formatCell(row[name])}
                                       >
                                         {formatCell(row[name])}
@@ -1413,18 +2012,40 @@ export default function App(): JSX.Element {
                       </span>
                     </div>
                     <p className="hint">Toggle a column off to exclude it from training.</p>
+                    <div className="feature-filter">
+                      <input
+                        className="text-input"
+                        type="search"
+                        placeholder="Filter columns…"
+                        value={featureFilter}
+                        onChange={(event) => setFeatureFilter(event.target.value)}
+                        disabled={running}
+                        aria-label="Filter feature columns"
+                      />
+                      {featureFilter.trim() && (
+                        <span className="muted feature-filter-meta">
+                          {visibleFeatureColumns.length} of {profile.columns.length} shown
+                        </span>
+                      )}
+                    </div>
                     <div className="feature-list">
-                      {profile.columns.map((column, index) => {
+                      {visibleFeatureColumns.length === 0 && (
+                        <p className="muted pane-empty">
+                          No columns match “{featureFilter.trim()}”.
+                        </p>
+                      )}
+                      {visibleFeatureColumns.map((column, index) => {
                         const isTarget = column.name === target
                         const isExcluded = excluded.includes(column.name)
                         return (
                           <motion.button
                             type="button"
                             key={column.name}
+                            data-column={column.name}
                             style={{ animationDelay: `${index * 35}ms` }}
                             className={`feature-row${isTarget ? ' is-target' : ''}${
                               isExcluded ? ' is-excluded' : ''
-                            }`}
+                            }${highlightColumn === column.name ? ' is-highlighted' : ''}`}
                             onClick={() => toggleExcluded(column.name)}
                             disabled={isTarget || running}
                             aria-pressed={isTarget ? true : !isExcluded}
@@ -1550,7 +2171,7 @@ export default function App(): JSX.Element {
               <div className="model-grid">
                 {modelChoices.map(({ id, meta }) => {
                   const Icon = meta.icon
-                  const selected = model === id
+                  const selected = activeModel === id
                   return (
                     <motion.button
                       key={id}
@@ -1568,7 +2189,19 @@ export default function App(): JSX.Element {
                         <span className="model-name">{meta.label}</span>
                         <span className="model-desc">{meta.desc}</span>
                       </span>
-                      <span className="model-trait">{meta.trait}</span>
+                      <span className="model-chips">
+                        <span className="model-chip">{meta.trait}</span>
+                        {capabilityFlags.crossValidation && (
+                          <span className="model-chip">CV</span>
+                        )}
+                        {capabilityFlags.tuning && <span className="model-chip">Tune</span>}
+                        {capabilityFlags.calibration && effectiveTask === 'classification' && (
+                          <span className="model-chip">Calib</span>
+                        )}
+                      </span>
+                      {id === recommendedModel && (
+                        <span className="model-badge">Recommended</span>
+                      )}
                       {selected && (
                         <span className="model-check">
                           <Check size={13} />
@@ -1601,7 +2234,11 @@ export default function App(): JSX.Element {
                         Object.keys(overrides).length === 1 ? '' : 's'
                       }`
                     : ''}
+                  {advancedChanged ? ' · changed' : ''}
                 </span>
+                {advancedChanged && (
+                  <span className="changed-dot" title="Modified from defaults" />
+                )}
                 <ChevronDown
                   size={15}
                   className={`advanced-chevron${showAdvanced ? ' is-open' : ''}`}
@@ -1616,9 +2253,30 @@ export default function App(): JSX.Element {
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.25, ease: EASE }}
                   >
+                    <div className="advanced-head">
+                      <span className="field-label">Advanced settings</span>
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={resetAdvanced}
+                        disabled={running || !advancedChanged}
+                      >
+                        <RotateCcw size={13} /> Reset to defaults
+                      </button>
+                    </div>
+                    {validationError && (
+                      <p className="error inline-error" role="alert">
+                        <AlertTriangle size={14} /> {validationError}
+                      </p>
+                    )}
                     <div className="advanced-grid">
                       <label className="field">
-                        <span className="field-label">Test split</span>
+                        <span
+                          className="field-label"
+                          title="Fraction of rows held out for evaluation. Larger splits give a more reliable estimate but leave fewer rows to train on."
+                        >
+                          Test split
+                        </span>
                         <input
                           className="text-input"
                           type="number"
@@ -1626,20 +2284,27 @@ export default function App(): JSX.Element {
                           max={0.5}
                           step={0.05}
                           value={testSize}
-                          onChange={(event) =>
-                            setTestSize(
-                              Math.min(0.5, Math.max(0.05, Number(event.target.value) || 0.2))
-                            )
-                          }
+                          aria-invalid={!testSizeValid}
+                          onChange={(event) => setTestSize(Number(event.target.value))}
                           disabled={running}
                         />
-                        <span className="field-hint">
-                          {Math.round(testSize * 100)}% held out ·{' '}
-                          {Math.round((1 - testSize) * 100)}% trained
+                        <span className={`field-hint${testSizeValid ? '' : ' is-error'}`}>
+                          {testSizeValid
+                            ? `${Math.round(testSize * 100)}% held out · ${Math.round(
+                                (1 - testSize) * 100
+                              )}% trained${
+                                profile ? ` · ~${Math.round(profile.rows * testSize)} test rows` : ''
+                              }`
+                            : 'Enter a fraction between 0.05 and 0.5'}
                         </span>
                       </label>
                       <label className="field">
-                        <span className="field-label">Random seed</span>
+                        <span
+                          className="field-label"
+                          title="Seed for the train/test split and any cross-validation folds. Same data + seed reproduces the split."
+                        >
+                          Random seed
+                        </span>
                         <input
                           className="text-input"
                           type="number"
@@ -1654,7 +2319,12 @@ export default function App(): JSX.Element {
                         <span className="field-hint">Reproducible splits and folds</span>
                       </label>
                       <label className="field">
-                        <span className="field-label">CV folds</span>
+                        <span
+                          className="field-label"
+                          title="Extra k-fold cross-validation on the training split. More folds = steadier scores but more compute."
+                        >
+                          CV folds
+                        </span>
                         <input
                           className="text-input"
                           type="number"
@@ -1662,19 +2332,27 @@ export default function App(): JSX.Element {
                           max={10}
                           step={1}
                           value={cvFolds}
-                          onChange={(event) =>
-                            setCvFolds(
-                              Math.min(10, Math.max(0, Math.floor(Number(event.target.value) || 0)))
-                            )
-                          }
-                          disabled={running}
+                          aria-invalid={!cvFoldsValid}
+                          onChange={(event) => setCvFolds(Number(event.target.value))}
+                          disabled={running || !capabilityFlags.crossValidation}
                         />
-                        <span className="field-hint">
-                          {cvFolds >= 2 ? `${cvFolds}-fold report` : 'Off (0)'}
+                        <span className={`field-hint${cvFoldsValid ? '' : ' is-error'}`}>
+                          {!capabilityFlags.crossValidation
+                            ? 'Not supported by this engine'
+                            : !cvFoldsValid
+                              ? 'Use 0 to disable, or 2–10 folds'
+                              : cvFolds >= 2
+                                ? `${cvFolds}-fold report`
+                                : 'Off (0)'}
                         </span>
                       </label>
                       <label className="field">
-                        <span className="field-label">Max seconds</span>
+                        <span
+                          className="field-label"
+                          title="Optional hard time budget. Training stops early and reports the best result so far."
+                        >
+                          Max seconds
+                        </span>
                         <input
                           className="text-input"
                           type="number"
@@ -1694,25 +2372,35 @@ export default function App(): JSX.Element {
                       </label>
                     </div>
 
-                    <label className="check-row">
+                    <label
+                      className="check-row"
+                      title="Randomized hyperparameter search on the training split. Improves accuracy but can multiply training time."
+                    >
                       <input
                         type="checkbox"
                         checked={tune}
                         onChange={(event) => setTune(event.target.checked)}
-                        disabled={running}
+                        disabled={running || !capabilityFlags.tuning}
                       />
                       <span>
                         <strong>Tune hyperparameters</strong>
                         <span className="field-hint">
-                          Randomized search on the training split only
+                          {capabilityFlags.tuning
+                            ? 'Randomized search on the training split only'
+                            : 'Not supported by this engine'}
                         </span>
                       </span>
                     </label>
 
-                    {tune && (
+                    {tune && capabilityFlags.tuning && (
                       <div className="advanced-grid">
                         <label className="field">
-                          <span className="field-label">Tune iterations</span>
+                          <span
+                            className="field-label"
+                            title="Number of candidate parameter settings sampled. More candidates cost more time."
+                          >
+                            Tune iterations
+                          </span>
                           <input
                             className="text-input"
                             type="number"
@@ -1720,19 +2408,21 @@ export default function App(): JSX.Element {
                             max={100}
                             step={1}
                             value={tuneIterations}
-                            onChange={(event) =>
-                              setTuneIterations(
-                                Math.min(
-                                  100,
-                                  Math.max(1, Math.floor(Number(event.target.value) || 1))
-                                )
-                              )
-                            }
+                            aria-invalid={!tuneValid}
+                            onChange={(event) => setTuneIterations(Number(event.target.value))}
                             disabled={running}
                           />
+                          <span className={`field-hint${tuneValid ? '' : ' is-error'}`}>
+                            {tuneValid ? 'Randomized search budget' : 'Use 1–100 iterations'}
+                          </span>
                         </label>
                         <label className="field">
-                          <span className="field-label">Tune folds</span>
+                          <span
+                            className="field-label"
+                            title="Inner folds used to score each candidate. More folds = steadier selection but more compute."
+                          >
+                            Tune folds
+                          </span>
                           <input
                             className="text-input"
                             type="number"
@@ -1740,16 +2430,13 @@ export default function App(): JSX.Element {
                             max={10}
                             step={1}
                             value={tuneFolds}
-                            onChange={(event) =>
-                              setTuneFolds(
-                                Math.min(
-                                  10,
-                                  Math.max(2, Math.floor(Number(event.target.value) || 2))
-                                )
-                              )
-                            }
+                            aria-invalid={!tuneValid}
+                            onChange={(event) => setTuneFolds(Number(event.target.value))}
                             disabled={running}
                           />
+                          <span className={`field-hint${tuneValid ? '' : ' is-error'}`}>
+                            {tuneValid ? 'Inner validation folds' : 'Use 2–10 folds'}
+                          </span>
                         </label>
                       </div>
                     )}
@@ -1757,37 +2444,55 @@ export default function App(): JSX.Element {
                     {effectiveTask === 'classification' && (
                       <div className="advanced-grid">
                         <label className="field">
-                          <span className="field-label">Class weight</span>
+                          <span
+                            className="field-label"
+                            title="Balanced weights re-weight classes inversely to frequency. Helps recall on rare classes, may lower raw accuracy."
+                          >
+                            Class weight
+                          </span>
                           <select
                             className="text-input"
                             value={classWeight}
                             onChange={(event) =>
                               setClassWeight(event.target.value as ClassWeight)
                             }
-                            disabled={running}
+                            disabled={running || !capabilityFlags.classWeights}
                           >
                             <option value="none">None</option>
                             <option value="balanced">Balanced</option>
                           </select>
-                          <span className="field-hint">Compensate for class imbalance</span>
+                          <span className="field-hint">
+                            {capabilityFlags.classWeights
+                              ? 'Compensate for class imbalance'
+                              : 'Not supported by this engine'}
+                          </span>
                         </label>
                         <label className="field">
-                          <span className="field-label">Calibration</span>
+                          <span
+                            className="field-label"
+                            title="Recalibrates predicted probabilities so they better reflect observed frequencies. Costs extra folds."
+                          >
+                            Calibration
+                          </span>
                           <select
                             className="text-input"
                             value={calibration}
                             onChange={(event) =>
                               setCalibration(event.target.value as Calibration)
                             }
-                            disabled={running}
+                            disabled={running || !capabilityFlags.calibration}
                           >
                             <option value="none">None</option>
                             <option value="sigmoid">Sigmoid</option>
                             <option value="isotonic">Isotonic</option>
                           </select>
-                          <span className="field-hint">Recalibrate predicted probabilities</span>
+                          <span className="field-hint">
+                            {capabilityFlags.calibration
+                              ? 'Recalibrate predicted probabilities'
+                              : 'Not supported by this engine'}
+                          </span>
                         </label>
-                        {calibration !== 'none' && (
+                        {calibration !== 'none' && capabilityFlags.calibration && (
                           <label className="field">
                             <span className="field-label">Calibration folds</span>
                             <input
@@ -1797,22 +2502,21 @@ export default function App(): JSX.Element {
                               max={10}
                               step={1}
                               value={calibrationFolds}
-                              onChange={(event) =>
-                                setCalibrationFolds(
-                                  Math.min(
-                                    10,
-                                    Math.max(2, Math.floor(Number(event.target.value) || 2))
-                                  )
-                                )
-                              }
+                              aria-invalid={!calibrationValid}
+                              onChange={(event) => setCalibrationFolds(Number(event.target.value))}
                               disabled={running}
                             />
+                            <span
+                              className={`field-hint${calibrationValid ? '' : ' is-error'}`}
+                            >
+                              {calibrationValid ? 'Folds used to fit calibrator' : 'Use 2–10 folds'}
+                            </span>
                           </label>
                         )}
                       </div>
                     )}
 
-                    {featureColumns.length > 0 && (
+                    {featureColumns.length > 0 && capabilityFlags.columnOverrides && (
                       <div className="override-section">
                         <h3 className="subhead">
                           <Columns3 size={14} /> Column overrides
@@ -1916,12 +2620,25 @@ export default function App(): JSX.Element {
                 <span className="muted path">{exportDir ?? 'No folder selected'}</span>
               </div>
             )}
+            {exportEnabled && exportDir && (
+              <p className="muted export-files">
+                Writes manifest.json, pipeline.joblib, predict.py, and report.html into the selected
+                folder.
+              </p>
+            )}
+
+            {validationError && (
+              <p className="error inline-error" role="alert">
+                <AlertTriangle size={14} /> {validationError}
+              </p>
+            )}
 
             <div className="actions">
               <button
                 className="btn btn-primary"
                 onClick={() => void run()}
                 disabled={running || !canTrain}
+                title={validationError ?? 'Train the selected model'}
               >
                 {running ? <LoaderCircle size={17} className="spin" /> : <Play size={17} />}
                 {running ? 'Training…' : 'Train model'}
@@ -1931,10 +2648,13 @@ export default function App(): JSX.Element {
                   <X size={16} /> Cancel
                 </button>
               )}
+              <span className="muted shortcut-hint">
+                <Keyboard size={13} /> Ctrl/⌘ + Enter
+              </span>
             </div>
 
             {progress && (
-              <div className="progress-block">
+              <div className="progress-block" aria-live="polite">
                 <div className="progress-head">
                   <span className="progress-phase">{progress.phase}</span>
                   <span className="progress-pct">
@@ -1945,6 +2665,10 @@ export default function App(): JSX.Element {
                       format={{ maximumFractionDigits: 0 }}
                     />
                     %
+                  </span>
+                  <span className="progress-elapsed">
+                    {formatDuration(elapsed)}
+                    {etaMs !== null ? ` · ~${formatDuration(Math.max(0, etaMs))} left` : ''}
                   </span>
                 </div>
                 <div className={`progress${running ? ' active' : ''}`} aria-label="training progress">
@@ -1962,6 +2686,23 @@ export default function App(): JSX.Element {
                     }
                   />
                 </div>
+                <ol className="phase-timeline" aria-label="training phases">
+                  {TRAIN_PHASES.map((phase) => {
+                    const done = progressFraction >= phase.at
+                    const active = phase.key === progress.phase
+                    return (
+                      <li
+                        key={phase.key}
+                        className={`phase-chip${done ? ' is-done' : ''}${
+                          active ? ' is-active' : ''
+                        }`}
+                      >
+                        {done ? <Check size={11} /> : <span className="phase-dot" />}
+                        {phase.label}
+                      </li>
+                    )
+                  })}
+                </ol>
                 <p className="progress-msg">{progress.message}</p>
               </div>
             )}
@@ -1997,6 +2738,7 @@ export default function App(): JSX.Element {
               <motion.section
                 className="card result-card"
                 key="result"
+                id="result-card"
                 onPointerMove={handleCardGlow}
                 data-task={resultTask ?? ''}
                 data-model={String(result['model'] ?? '')}
@@ -2022,7 +2764,86 @@ export default function App(): JSX.Element {
                   {droppedRequested.length > 0
                     ? ` · ${droppedRequested.length} excluded`
                     : ''}
+                  {resultSeed !== null ? ` · seed ${resultSeed}` : ''}
+                  {resultTiming !== null ? ` · ${formatDuration(resultTiming)}` : ''}
                 </p>
+
+                <details className="run-details">
+                  <summary>
+                    <span>
+                      <Info size={14} /> Run details
+                    </span>
+                    <ChevronDown size={14} className="details-chevron" />
+                  </summary>
+                  <div className="run-details-body">
+                    <div className="diag-grid">
+                      <div className="diag-item">
+                        <span className="diag-label">Job</span>
+                        <strong className="diag-value">
+                          {typeof result['jobId'] === 'string' ? result['jobId'] : '—'}
+                          {typeof result['jobId'] === 'string' && (
+                            <CopyButton value={result['jobId']} label="job id" />
+                          )}
+                        </strong>
+                      </div>
+                      <div className="diag-item">
+                        <span className="diag-label">Model</span>
+                        <strong className="diag-value">
+                          {String(result['modelLabel'] ?? result['model'] ?? '—')}
+                        </strong>
+                      </div>
+                      <div className="diag-item">
+                        <span className="diag-label">Task</span>
+                        <strong className="diag-value">{resultTask ?? '—'}</strong>
+                      </div>
+                      <div className="diag-item">
+                        <span className="diag-label">Target</span>
+                        <strong className="diag-value">{String(result['target'] ?? '—')}</strong>
+                      </div>
+                      {rows && (
+                        <div className="diag-item">
+                          <span className="diag-label">Rows</span>
+                          <strong className="diag-value">
+                            {String(rows['train'] ?? '—')} train · {String(rows['test'] ?? '—')} test
+                          </strong>
+                        </div>
+                      )}
+                      {resultSeed !== null && (
+                        <div className="diag-item">
+                          <span className="diag-label">Seed</span>
+                          <strong className="diag-value">{resultSeed}</strong>
+                        </div>
+                      )}
+                      {resultTiming !== null && (
+                        <div className="diag-item">
+                          <span className="diag-label">Timing</span>
+                          <strong className="diag-value">{formatDuration(resultTiming)}</strong>
+                        </div>
+                      )}
+                    </div>
+                    {(typeof result['parquetPath'] === 'string' || datasetPath) && (
+                      <div className="path-row">
+                        <span className="muted path">
+                          {typeof result['parquetPath'] === 'string'
+                            ? result['parquetPath']
+                            : datasetPath}
+                        </span>
+                      </div>
+                    )}
+                    <div className="actions">
+                      <button type="button" className="btn btn-ghost" onClick={() => void copySummary()}>
+                        <Copy size={15} /> Copy summary
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => void exportMetrics()}
+                      >
+                        <Download size={15} /> Export metrics JSON
+                      </button>
+                    </div>
+                  </div>
+                </details>
 
                 <div className="result-grid">
                   <div className="gauge-wrap">
@@ -2108,7 +2929,15 @@ export default function App(): JSX.Element {
                           <h3 className="subhead">
                             <ChartColumn size={14} /> ROC curve
                           </h3>
-                          <PathChart points={rocPoints} diagonal />
+                          <PathChart
+                            points={rocPoints}
+                            diagonal
+                            xLabel="False positive rate"
+                            yLabel="True positive rate"
+                            summary={`ROC curve with ${rocPoints.length} points. AUC ${fixed(
+                              metrics?.['rocAuc']
+                            )}.`}
+                          />
                           <span className="curve-caption">
                             AUC {fixed(metrics?.['rocAuc'])}
                           </span>
@@ -2119,7 +2948,13 @@ export default function App(): JSX.Element {
                           <h3 className="subhead">
                             <Target size={14} /> Calibration
                           </h3>
-                          <PathChart points={calibrationPoints} diagonal />
+                          <PathChart
+                            points={calibrationPoints}
+                            diagonal
+                            xLabel="Predicted probability"
+                            yLabel="Observed frequency"
+                            summary={`Calibration curve with ${calibrationPoints.length} bins comparing predicted probability to observed frequency.`}
+                          />
                           <span className="curve-caption">observed vs predicted</span>
                         </div>
                       )}
@@ -2139,13 +2974,16 @@ export default function App(): JSX.Element {
                     </h3>
                     <div className="preview-scroll class-scroll">
                       <table className="preview-table class-table">
+                        <caption className="sr-only">
+                          Per-class precision, recall, F1, and support
+                        </caption>
                         <thead>
                           <tr>
-                            <th>Class</th>
-                            <th>Precision</th>
-                            <th>Recall</th>
-                            <th>F1</th>
-                            <th>Support</th>
+                            <th scope="col">Class</th>
+                            <th scope="col">Precision</th>
+                            <th scope="col">Recall</th>
+                            <th scope="col">F1</th>
+                            <th scope="col">Support</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2164,6 +3002,67 @@ export default function App(): JSX.Element {
                         </tbody>
                       </table>
                     </div>
+                  </motion.div>
+                )}
+
+                {confusion && confusionMatrix.length > 0 && confusionLabels.length > 0 && (
+                  <motion.div
+                    className="confusion"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.11 }}
+                  >
+                    <h3 className="subhead">
+                      <LayoutGrid size={14} /> Confusion matrix
+                    </h3>
+                    <div className="preview-scroll">
+                      <table className="preview-table confusion-table">
+                        <caption className="sr-only">
+                          Confusion matrix: rows are actual classes, columns are predicted.
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Actual \ Predicted</th>
+                            {confusionLabels.map((label) => (
+                              <th key={label} scope="col">
+                                {label}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {confusionMatrix.map((line, rowIndex) => (
+                            <tr key={confusionLabels[rowIndex] ?? rowIndex}>
+                              <th scope="row">{confusionLabels[rowIndex] ?? rowIndex}</th>
+                              {line.map((value, columnIndex) => {
+                                const intensity =
+                                  confusionMax > 0 ? Number(value) / confusionMax : 0
+                                return (
+                                  <td
+                                    key={columnIndex}
+                                    className={rowIndex === columnIndex ? 'is-correct' : ''}
+                                    style={{
+                                      background:
+                                        intensity > 0
+                                          ? `rgba(45, 212, 191, ${0.08 + intensity * 0.45})`
+                                          : undefined
+                                    }}
+                                    title={`Actual ${confusionLabels[rowIndex]} → predicted ${
+                                      confusionLabels[columnIndex]
+                                    }: ${value}`}
+                                  >
+                                    {value}
+                                  </td>
+                                )
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <span className="confusion-legend">
+                      <span className="swatch" /> darker = more rows · diagonal = correct
+                    </span>
                   </motion.div>
                 )}
 
@@ -2199,6 +3098,21 @@ export default function App(): JSX.Element {
                           <strong className="diag-value">{tuningBest.toFixed(3)}</strong>
                         </div>
                       )}
+                      {tuning &&
+                        (tuningIterations !== null ||
+                          tuningFolds !== null ||
+                          tuningScoring !== null) && (
+                          <div className="diag-item">
+                            <span className="diag-label">Search</span>
+                            <strong className="diag-value">
+                              {tuningIterations !== null
+                                ? `${tuningIterations} configs`
+                                : 'tuned'}
+                              {tuningFolds !== null ? ` · ${tuningFolds}-fold` : ''}
+                              {tuningScoring ? ` · ${tuningScoring}` : ''}
+                            </strong>
+                          </div>
+                        )}
                       {brier !== null && (
                         <div className="diag-item">
                           <span className="diag-label">Brier score</span>
@@ -2218,8 +3132,27 @@ export default function App(): JSX.Element {
                         </div>
                       )}
                     </div>
-                    {tuningParams && Object.keys(tuningParams).length > 0 && (
-                      <pre className="diag-params">{JSON.stringify(tuningParams, null, 2)}</pre>
+                    {cvScores.length > 0 && (
+                      <div className="cv-folds">
+                        <span className="field-label">Per-fold scores</span>
+                        <ol>
+                          {cvScores.map((score, index) => (
+                            <li key={index}>
+                              <span>fold {index + 1}</span>
+                              <strong>{score.toFixed(3)}</strong>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                    {tuningJson && (
+                      <div className="param-block">
+                        <div className="param-head">
+                          <span className="field-label">Best parameters</span>
+                          <CopyButton value={tuningJson} label="best parameters" />
+                        </div>
+                        <pre className="diag-params">{tuningJson}</pre>
+                      </div>
                     )}
                   </motion.div>
                 )}
@@ -2232,12 +3165,35 @@ export default function App(): JSX.Element {
                     animate={{ opacity: 1 }}
                     transition={{ delay: 0.15 }}
                   >
-                    <h3 className="subhead">
-                      <ChartColumn size={14} />{' '}
-                      {hasPermutation ? 'Permutation importance' : 'Top features'}
-                    </h3>
+                    <div className="importance-head">
+                      <h3
+                        className="subhead"
+                        title={
+                          hasPermutation
+                            ? 'Permutation importance: drop in score when a feature is shuffled. Model-agnostic, costs extra compute.'
+                            : 'Model-reported importance (impurity or coefficient magnitude).'
+                        }
+                      >
+                        <ChartColumn size={14} />{' '}
+                        {hasPermutation ? 'Permutation importance' : 'Top features'}
+                      </h3>
+                      <select
+                        className="text-input compact-select"
+                        value={importanceOrder}
+                        onChange={(event) =>
+                          setImportanceOrder(event.target.value as 'abs' | 'signed')
+                        }
+                        aria-label="Sort importance"
+                      >
+                        <option value="abs">Sort by magnitude</option>
+                        <option value="signed">Sort by signed value</option>
+                      </select>
+                    </div>
                     {importance.map((entry, index) => (
-                      <div className="importance-row" key={entry.feature}>
+                      <div
+                        className={`importance-row${entry.importance < 0 ? ' is-negative' : ''}`}
+                        key={entry.feature}
+                      >
                         <span className="importance-label">{entry.feature}</span>
                         <span className="importance-bar">
                           <motion.span
@@ -2293,8 +3249,23 @@ export default function App(): JSX.Element {
                           <FolderOpen size={16} /> Open model folder
                         </button>
                       )}
+                      {bundleDir && (
+                        <button
+                          type="button"
+                          className="btn btn-soft"
+                          onClick={() => openPredict(bundleDir)}
+                        >
+                          <Sparkles size={16} /> Predict with this model{' '}
+                          <ArrowRight size={15} />
+                        </button>
+                      )}
                     </div>
-                    {bundleDir && <p className="muted path">{bundleDir}</p>}
+                    {bundleDir && (
+                      <div className="path-row">
+                        <p className="muted path">{bundleDir}</p>
+                        <CopyButton value={bundleDir} label="model path" />
+                      </div>
+                    )}
                   </motion.div>
                 )}
               </motion.section>
@@ -2302,9 +3273,12 @@ export default function App(): JSX.Element {
           </AnimatePresence>
             </>
           ) : view === 'predict' ? (
-            <PredictPanel />
+            <PredictPanel initialBundle={predictBundle} engineReady={engineReady} />
           ) : (
-            <HistoryPanel />
+            <HistoryPanel
+              onTrainLike={(run) => void trainLike(run)}
+              onOpenTrain={() => setView('train')}
+            />
           )}
 
           <footer className="footer">
@@ -2343,3 +3317,5 @@ export default function App(): JSX.Element {
     </MotionConfig>
   )
 }
+
+

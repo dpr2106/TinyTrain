@@ -119,6 +119,15 @@ export interface SaveDialogOptions {
   filters?: Array<{ name: string; extensions: string[] }>
 }
 
+export interface SaveTextOptions {
+  path: string
+  contents: string
+}
+
+export type SaveTextResponse =
+  | { ok: true; result: { path: string } }
+  | { ok: false; error: EngineErrorInfo }
+
 export interface HistoryFilters {
   task?: 'classification' | 'regression'
   model?: string
@@ -160,4 +169,28 @@ export type HistoryDeleteResponse =
 
 export type HistoryExportResponse =
   | { ok: true; result: { path: string; count: number } }
+  | { ok: false; error: EngineErrorInfo }
+
+export interface BundleManifest {
+  bundleFormatVersion?: string
+  bundleSha256?: string
+  engineVersion?: string
+  createdAt?: string
+  task?: string
+  model?: string
+  modelLabel?: string
+  target?: string | null
+  seed?: number
+  labels?: string[]
+  featureColumns?: string[]
+  classWeight?: string
+  calibration?: Record<string, unknown> | null
+}
+
+export type BundleManifestResponse =
+  | { ok: true; manifest: BundleManifest }
+  | { ok: false; error: EngineErrorInfo }
+
+export type EngineRestartResponse =
+  | { ok: true; handshake?: Record<string, unknown> }
   | { ok: false; error: EngineErrorInfo }

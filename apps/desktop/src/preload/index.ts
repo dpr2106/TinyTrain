@@ -1,6 +1,8 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { clipboard, contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type {
+  BundleManifestResponse,
+  EngineRestartResponse,
   HistoryDeleteOptions,
   HistoryDeleteResponse,
   HistoryExportOptions,
@@ -13,6 +15,8 @@ import type {
   PredictResponse,
   PreviewResponse,
   SaveDialogOptions,
+  SaveTextOptions,
+  SaveTextResponse,
   TrainOptions,
   TrainResponse
 } from '../shared/types'
@@ -25,6 +29,14 @@ const api = {
   predict: (options: PredictOptions): Promise<PredictResponse> =>
     ipcRenderer.invoke('engine:predict', options),
   cancel: (): Promise<unknown> => ipcRenderer.invoke('engine:cancel'),
+  restartEngine: (): Promise<EngineRestartResponse> =>
+    ipcRenderer.invoke('engine:restart'),
+  readBundleManifest: (path: string): Promise<BundleManifestResponse> =>
+    ipcRenderer.invoke('bundle:manifest', { path }),
+  copyText: (text: string): Promise<void> => {
+    clipboard.writeText(text)
+    return Promise.resolve()
+  },
   listHistory: (options?: HistoryListOptions): Promise<HistoryListResponse> =>
     ipcRenderer.invoke('history:list', options),
   deleteHistory: (options: HistoryDeleteOptions): Promise<HistoryDeleteResponse> =>
@@ -42,6 +54,8 @@ const api = {
   chooseBundle: (): Promise<PathChoice> => ipcRenderer.invoke('dialog:chooseBundle'),
   chooseSave: (options?: SaveDialogOptions): Promise<PathChoice> =>
     ipcRenderer.invoke('dialog:chooseSave', options),
+  saveText: (options: SaveTextOptions): Promise<SaveTextResponse> =>
+    ipcRenderer.invoke('file:saveText', options),
   openPath: (path: string): Promise<string> => ipcRenderer.invoke('shell:openPath', path),
   showItemInFolder: (path: string): Promise<void> =>
     ipcRenderer.invoke('shell:showItemInFolder', path),

@@ -1,12 +1,16 @@
-import { join } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 
 import type {
+  BundleManifest,
+  BundleManifestResponse,
   ColumnOverride,
   DatasetPreview,
   DatasetProfile,
   EngineErrorInfo,
+  EngineRestartResponse,
   HistoryDeleteOptions,
   HistoryDeleteResponse,
   HistoryExportOptions,
@@ -18,6 +22,8 @@ import type {
   PathChoice,
   PredictOptions,
   SaveDialogOptions,
+  SaveTextOptions,
+  SaveTextResponse,
   PredictResponse,
   PredictionResultPayload,
   PreviewResponse,
@@ -29,6 +35,18 @@ import { EngineClient, type EngineError } from './engine'
 let mainWindow: BrowserWindow | null = null
 let lastStatus: unknown = null
 const engine = new EngineClient()
+
+function testMode(): boolean {
+  return process.env['TINYTRAIN_TEST'] === '1'
+}
+
+function testOverride(name: string): string | null {
+  if (!testMode()) {
+    return null
+  }
+  const value = process.env[name]
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -252,6 +270,43 @@ app.whenReady().then(() => {
 
   ipcMain.handle('engine:cancel', () => engine.cancel())
 
+  ipcMain.handle('engine:restart', async (): Promise<EngineRestartResponse> => {
+    try {
+      engine.stop()
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await engine.start()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const handshake = await engine.handshake()
+      return { ok: true, handshake: handshake as Record<string, unknown> }
+    } catch (error) {
+      return { ok: false, error: describeError(error) }
+    }
+  })
+
+  ipcMain.handle(
+    'bundle:manifest',
+    async (_event, value: unknown): Promise<BundleManifestResponse> => {
+      const input =
+        value && typeof value === 'object' ? (value as { path?: unknown }) : {}
+      if (typeof input.path !== 'string' || !input.path) {
+        return {
+          ok: false,
+          error: { message: 'A bundle path is required.', kind: 'request.invalid' }
+        }
+      }
+      try {
+        const folder = input.path.endsWith('.joblib')
+          ? dirname(input.path)
+          : input.path
+        const raw = await readFile(join(folder, 'manifest.json'), 'utf8')
+        const manifest = JSON.parse(raw) as BundleManifest
+        return { ok: true, manifest }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    }
+  )
+
   ipcMain.handle(
     'history:list',
     async (_event, value: unknown): Promise<HistoryListResponse> => {
@@ -311,6 +366,13 @@ app.whenReady().then(() => {
   ipcMain.handle('dataset:samplePath', () => engine.sampleDatasetPath())
 
   ipcMain.handle('dataset:chooseFile', async (): Promise<PathChoice> => {
+    const override = testOverride('TINYTRAIN_TEST_CSV')
+    if (override) {
+      return { canceled: false, path: override }
+    }
+    if (testMode()) {
+      return { canceled: false, path: engine.sampleDatasetPath() }
+    }
     if (!mainWindow) {
       return { canceled: true }
     }
@@ -369,6 +431,10 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('dialog:chooseDirectory', async (): Promise<PathChoice> => {
+    const override = testOverride('TINYTRAIN_TEST_EXPORT_DIR')
+    if (override) {
+      return { canceled: false, path: override }
+    }
     if (!mainWindow) {
       return { canceled: true }
     }
@@ -382,6 +448,10 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('dialog:chooseBundle', async (): Promise<PathChoice> => {
+    const override = testOverride('TINYTRAIN_TEST_BUNDLE')
+    if (override) {
+      return { canceled: false, path: override }
+    }
     if (!mainWindow) {
       return { canceled: true }
     }
@@ -397,6 +467,10 @@ app.whenReady().then(() => {
   ipcMain.handle(
     'dialog:chooseSave',
     async (_event, value: unknown): Promise<PathChoice> => {
+      const override = testOverride('TINYTRAIN_TEST_SAVE_PATH')
+      if (override) {
+        return { canceled: false, path: override }
+      }
       if (!mainWindow) {
         return { canceled: true }
       }
@@ -419,8 +493,27 @@ app.whenReady().then(() => {
     }
   )
 
-  ipcMain.handle('shell:openPath', async (_event, path: unknown): Promise<string> => {
-    if (typeof path !== 'string' || !path) {
+  ipcMain.handle(
+    'file:saveText',
+    async (_event, value: unknown): Promise<SaveTextResponse> => {
+      try {
+        const input =
+          value && typeof value === 'object' ? (value as Partial<SaveTextOptions>) : {}
+        if (typeof input.path !== 'string' || !input.path || typeof input.contents !== 'string') {
+          return {
+            ok: false,
+            error: { message: 'A path and contents are required.', kind: 'request.invalid' }
+          }
+        }
+        await writeFile(input.path, input.contents, 'utf8')
+        return { ok: true, result: { path: input.path } }
+      } catch (error) {
+        return { ok: false, error: describeError(error) }
+      }
+    }
+  )
+
+  ipcMain.handle('shell:openPath', async (_event, path: unknown): Promise<string> => {    if (typeof path !== 'string' || !path) {
       return 'invalid path'
     }
     return shell.openPath(path)
