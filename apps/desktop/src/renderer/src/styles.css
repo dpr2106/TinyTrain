@@ -3358,6 +3358,25 @@ select.text-input {
   }
 }
 
+@media (max-width: 780px) {
+  .topbar {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .brand-text {
+    display: none;
+  }
+
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .engine-pill {
+    padding: 7px 10px;
+  }
+}
+
 @media (max-width: 620px) {
   .help-popover {
     right: 10px;

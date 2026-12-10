@@ -2820,6 +2820,8 @@ export default function App(): JSX.Element {
                 <motion.p
                   key="error"
                   className="error"
+                  role="alert"
+                  aria-live="assertive"
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}

@@ -30,14 +30,15 @@ uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/
 ## Resume here (next session)
 
 Status: renderer polish is complete; distribution/class-balance/residual charts are wired end-to-end
-(engine profile + metrics → contract → UI). All verification commands above pass and commits are
-pushed to `origin/main`.
+(engine profile + metrics → contract → UI). Topbar responsive collapse and main error `aria-live`
+landed; contrast audit done. All verification commands above pass and commits are pushed to
+`origin/main`.
 
 Next, in priority order:
 
-1. **Quick renderer wins:** inline per-column `rename`/`type` in the feature pane; unify error
-   surfaces + an `aria-live="polite"` region; topbar collapse for 700–900px; contrast/legibility
-   audit of `--muted` and warning colors; edge-state sanity pass.
+1. **Quick renderer wins:** inline per-column `rename`/`type` in the feature pane (today only in the
+   advanced panel); consolidate per-panel `.error` blocks into one error surface; edge-state sanity
+   pass (mismatched predict schema, empty history, tiny datasets).
 2. **Tuning panel:** engine tuning result should expose `searchSpace` and `defaultParams` so the UI can
    show best params **vs** defaults (iterations/folds/scoring already shown).
 3. **Backend-dependent / heavy:** predicted-vs-actual scatter (optional); clean-directory
@@ -78,11 +79,13 @@ The engine already returns everything below; these are renderer-only improvement
 - [x] Global engine status handling: when state is `starting`/`error`/`stopped`, show a blocking
       banner with a **Retry** action and disable Train/Predict.
 - [ ] One consistent error surface (inline panel + toast) and an `aria-live="polite"` region for
-      progress/errors; avoid duplicated `.error` blocks per panel.
+      progress/errors; avoid duplicated `.error` blocks per panel. (Main error now has
+      `role="alert"`/`aria-live`; still need to consolidate the per-panel `.error` blocks.)
 - [x] Keyboard navigation for the top view tabs (arrow keys, roving `tabindex`, Home/End) and
       focus management when switching views (moves focus to the new card heading).
-- [ ] Topbar gets crowded at ~800px (brand + 3 tabs + engine pill). Add a responsive collapse
+- [x] Topbar gets crowded at ~800px (brand + 3 tabs + engine pill). Add a responsive collapse
       (icon-only tabs already at 620px; verify 700–900px) and hide `pill-meta` earlier.
+      (`pill-meta`/`brand-sub` hide at ≤900px; brand text and gaps collapse at ≤780px.)
 - [x] Loading skeletons for Predict/History first paint and disabled states while engine is not ready.
 - [x] Deep-link CTAs: **Result → Predict** (prefill bundle path), **History → Configure**
       ("train like this"), **History → open artifacts**.
@@ -163,7 +166,9 @@ The engine already returns everything below; these are renderer-only improvement
 - [x] `aria-live` announcements for progress milestones and errors; `role="alert"` on errors.
 - [x] Table `<caption>` + `scope="col"` on all data tables (preview, per-class, confusion, history,
       predict).
-- [ ] Contrast/legibility audit of muted text (`--muted`) and warning colors on dark backgrounds.
+- [x] Contrast/legibility audit of muted text (`--muted`) and warning colors on dark backgrounds.
+      (`--muted: #93a4c1` on `--bg: #060a14` is ~7.7:1; warning/danger colors already use brighter
+      variants. Revisit only if new surfaces introduce lighter backgrounds.)
 - [x] Verify reduced-motion still disables the new chart/bar animations and `@number-flow`.
 
 ### Quick wins (low risk, do first)
