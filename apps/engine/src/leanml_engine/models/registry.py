@@ -20,6 +20,12 @@ from sklearn.ensemble import (
 from sklearn.linear_model import LogisticRegression, Ridge
 
 from ..errors import IncompatibleModel, InvalidRequest
+from .hist_gbm import (
+    HistGradientBoostingClassifier as ScratchHistGradientBoostingClassifier,
+)
+from .hist_gbm import (
+    HistGradientBoostingRegressor as ScratchHistGradientBoostingRegressor,
+)
 
 Task = str
 
@@ -74,6 +80,36 @@ MODELS: dict[str, ModelSpec] = {
             "model__l2_regularization": [0.0, 0.1, 1.0],
         },
         supports_class_weight=True,
+    ),
+    "scratch_hist_gradient_boosting_classifier": ModelSpec(
+        id="scratch_hist_gradient_boosting_classifier",
+        task="classification",
+        label="Histogram GB (from scratch)",
+        scale=False,
+        factory=lambda seed: ScratchHistGradientBoostingClassifier(
+            max_iter=120, max_depth=3, learning_rate=0.1, random_state=seed
+        ),
+        tuning_space={
+            "model__learning_rate": [0.05, 0.1, 0.2],
+            "model__max_iter": [80, 120, 200],
+            "model__max_depth": [2, 3, 4],
+            "model__l2_regularization": [0.0, 0.1, 1.0],
+        },
+    ),
+    "scratch_hist_gradient_boosting_regressor": ModelSpec(
+        id="scratch_hist_gradient_boosting_regressor",
+        task="regression",
+        label="Histogram GB (from scratch)",
+        scale=False,
+        factory=lambda seed: ScratchHistGradientBoostingRegressor(
+            max_iter=120, max_depth=3, learning_rate=0.1, random_state=seed
+        ),
+        tuning_space={
+            "model__learning_rate": [0.05, 0.1, 0.2],
+            "model__max_iter": [80, 120, 200],
+            "model__max_depth": [2, 3, 4],
+            "model__l2_regularization": [0.0, 0.1, 1.0],
+        },
     ),
     "ridge_regression": ModelSpec(
         id="ridge_regression",

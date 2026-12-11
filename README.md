@@ -15,7 +15,7 @@ top of the production-hardened M6 backend.
 
 Measured outcomes:
 
-- 96 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
+- 106 engine tests pass (unit, schema, golden/determinism, export, storage, JSON-Schema + live-pipe
   contract); Ruff, strict mypy (source), `tsc`, and the renderer/main/preload build are clean.
 - CSV import streams into Parquet in bounded chunks above 32 MB, promoting int→float and
   int→nullable dtypes without loading the whole file; inspect/preview read the Parquet cache.
@@ -23,6 +23,9 @@ Measured outcomes:
   overrides are validated, persisted in the bundle, and re-applied during prediction.
 - Training supports `classWeight` (`balanced`) for logistic/RF/HGB classifiers and
   `calibration` (`sigmoid`/`isotonic`) with cross-validated calibration; metrics add `brierScore`.
+- A from-scratch NumPy histogram gradient-boosting provider (binary/multiclass/regression) is
+  selectable in the UI and benchmarked against scikit-learn in
+  [`docs/from-scratch-gbm.md`](docs/from-scratch-gbm.md).
 - Training results carry `crossValidation`, `tuning`, `permutationImportance` (held-out), and
   rich diagnostics (per-class metrics, ROC/calibration curves, residual quantiles); progress reports
   granular `tuning` and per-fold `cross_validation` phases.

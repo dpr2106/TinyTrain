@@ -145,9 +145,11 @@ SHA-verified bundles and SQLite history entries.
 - [ ] P2: Auto-config training (default model, CV, column hygiene).
 - [ ] P3: Simple-mode result screen + Predict CTA; advanced toggle.
 - [ ] P4: Tests for inference/auto-config; edge-state pass.
-- [ ] P5: From-scratch histogram GBM: binning + tree + boosting loop.
-- [ ] P6: GBM correctness tests + benchmark harness vs baselines.
-- [ ] P7: GBM ablations + writeup; integrate as a `ModelProvider`.
+- [x] P5: From-scratch histogram GBM: binning + tree + boosting loop.
+- [x] P6: GBM correctness tests + benchmark harness vs baselines
+      (`scripts/benchmark_hist_gbm.py`, `docs/from-scratch-gbm.md`).
+- [ ] P7: GBM ablations; integration and writeup done (registry provider + UI + docs), ablations
+      pending.
 - [ ] P8 (optional): LightGBM/XGBoost/Torch providers.
 
 ## Definition of done (per milestone)

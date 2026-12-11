@@ -202,6 +202,13 @@ const MODEL_META: Record<string, ModelMeta> = {
     task: 'classification',
     trait: 'Accurate'
   },
+  scratch_hist_gradient_boosting_classifier: {
+    label: 'Histogram GB (scratch)',
+    desc: 'From-scratch histogram gradient boosting',
+    icon: BrainCircuit,
+    task: 'classification',
+    trait: 'Custom'
+  },
   ridge_regression: {
     label: 'Ridge Regression',
     desc: 'Regularized linear regression',
@@ -222,6 +229,13 @@ const MODEL_META: Record<string, ModelMeta> = {
     icon: BrainCircuit,
     task: 'regression',
     trait: 'Accurate'
+  },
+  scratch_hist_gradient_boosting_regressor: {
+    label: 'Histogram GB (scratch)',
+    desc: 'From-scratch histogram gradient boosting',
+    icon: BrainCircuit,
+    task: 'regression',
+    trait: 'Custom'
   }
 }
 

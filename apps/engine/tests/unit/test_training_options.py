@@ -59,6 +59,18 @@ def test_tuning_searches_and_reports_best_params() -> None:
     assert result["metrics"]["accuracy"] >= 0.6
 
 
+def test_scratch_hist_gradient_boosting_trains_end_to_end() -> None:
+    result = train_from_frame(
+        _frame(),
+        target="label",
+        model_id="scratch_hist_gradient_boosting_classifier",
+        seed=42,
+    )
+    assert result["model"] == "scratch_hist_gradient_boosting_classifier"
+    assert result["metrics"]["accuracy"] >= 0.6
+    assert result["featureImportance"]
+
+
 def test_cv_and_tuning_can_combine() -> None:
     result = train_from_frame(
         _frame(),
