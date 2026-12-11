@@ -1,222 +1,125 @@
-# LeanML — Remaining Work (TODO)
+# LeanML — TODO
 
-_Last updated: 2026-12-11. Everything below is post-M7. Verify before starting that the tree is clean
-and `git pull` is current. Items marked `[x]` were verified in the current working tree._
+_Last updated: 2026-12-11. Working tree clean, `main` up to date with `origin/main` (`b978f46`).
+Start each session with `git pull` and the verification commands below._
 
-## Verification commands
+## Status snapshot
+
+- Rename to LeanML is complete (product, packages, Python engine, installer, docs, CI).
+- From-scratch histogram gradient boosting shipped: selectable model, tests, benchmark,
+  `docs/from-scratch-gbm.md`.
+- 106 engine tests pass; ruff, strict mypy, contracts, desktop typecheck/lint/test/build are green.
+- Next major product feature: **Guided Simple mode**.
+
+## Verification commands (run before every push)
 
 ```powershell
-pnpm --filter @leanml/desktop run typecheck
-pnpm --filter @leanml/desktop run build
 pnpm check:contracts
 uv run --project apps/engine pytest -q
 uv run --project apps/engine ruff check apps/engine/src apps/engine/tests
 uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/engine/src
+pnpm --filter @leanml/desktop run typecheck
+pnpm --filter @leanml/desktop run lint
+pnpm --filter @leanml/desktop run test
+pnpm --filter @leanml/desktop run build
 ```
+
+## Tomorrow — start here (in order)
+
+### 1. Guided Simple mode (primary, biggest win)
+
+Goal: a non-technical user opens a CSV, sees the columns, clicks "what do you want to predict?",
+and gets a trained model with sensible defaults — no model picking.
+
+Key fact: the dataset profile already exposes everything needed. Each column has `inferredTask`
+(`classification`/`regression`/`null`), plus `suggestedTarget` and `inferredTaskByTarget`
+(`apps/engine/src/leanml_engine/data/schema.py`, `dataset-profile.schema.json`). No engine change
+is required for inference.
+
+Files: `apps/desktop/src/renderer/src/App.tsx`, `styles.css` (and a small component if it helps).
+
+Steps:
+- [ ] Add a persisted `mode: 'simple' | 'advanced'` (localStorage key `leanml.mode`); default simple.
+- [ ] Simple flow: upload/drop CSV -> show clickable column chips from `profile.columns`.
+- [ ] On target click: read `column.inferredTask`, show a confirm chip ("Looks like classification —
+      change?"), allow override.
+- [ ] Preconfigure training from the confirm: task from inference, model
+      `hist_gradient_boosting_classifier`/`_regressor`, test split 0.2, CV on, tuning off, export off.
+- [ ] Add a clear **Train** button (do not auto-train on click) then reuse the existing result view.
+- [ ] Keep the advanced toggle; simple mode hides split/CV/tuning/columns/model cards.
+- [ ] Persist the chosen target/task so reload resumes.
+- [ ] Keyboard + screen-reader pass on the new flow.
+
+Acceptance:
+- From CSV to trained model in two clicks (pick target -> Train), with task auto-inferred.
+- Wrong inference can be overridden in one click.
+- Advanced mode still reachable and unchanged.
+- All verification commands pass.
+
+Note: use the scikit-learn `hist_gradient_boosting_*` as the guided default for reliability; the
+from-scratch `scratch_hist_gradient_boosting_*` stays an advanced option.
+
+### 2. GBM ablations (small, high portfolio value)
+
+- [ ] Extend `scripts/benchmark_hist_gbm.py` with `--ablations`: sweep `max_bins`, `max_depth`,
+      `learning_rate`, `max_features` on 2 datasets.
+- [ ] Add an ablation table to `docs/from-scratch-gbm.md` (accuracy vs params, fit time).
+- [ ] Keep it reproducible with one command.
+
+Acceptance: ablation table committed and reproducible; no change to model correctness.
+
+### 3. Quick renderer wins (small, no backend)
+
+- [ ] Inline per-column `rename`/`type` controls in the feature pane (today only in advanced panel).
+- [ ] Consolidate per-panel `.error` blocks into one error surface (keep main `aria-live`).
+- [ ] Edge-state sanity pass: mismatched predict schema, empty history, tiny dataset (e.g. <10 rows),
+      regression without residual quantiles, class weight hidden on regression.
+
+Files: `App.tsx`, `PredictPanel.tsx`, `HistoryPanel.tsx`, `styles.css`.
+
+### 4. Packaged verification (release confidence)
+
+- [ ] Rebuild engine (`uv run pyinstaller build/engine.spec ...`) and installer
+      (`pnpm --filter @leanml/desktop run package`).
+- [ ] Run `node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\LeanML.exe` and fix
+      anything it surfaces.
+- [ ] Note the clean-directory / fresh-install offline check in `README.md` if it is re-run.
+
+## Backlog (later, in priority order)
+
+### Optional model providers (V1.1 / V2)
+- [ ] Implement LightGBM and XGBoost behind `ModelSpec`/registry (classification + regression).
+- [ ] Optional extras in `apps/engine/pyproject.toml`; extend handshake `capabilities.models` and
+      `MODEL_META` in `App.tsx`.
+- [ ] Torch CPU MLP provider (V2).
+- [ ] Unit + golden tests, benchmark entries, and PyInstaller spec check for native deps.
+
+### Architecture / docs
+- [ ] Move renderer into `packages/ui`; extract the three views into shared components.
+- [ ] Refresh `docs/images/*` and record a short demo (upload -> train -> predict).
+- [ ] Refresh `docs/architecture.md` and `docs/case-study.md` for the Simple mode + scratch GBM.
+
+### Code signing (blocked: needs a certificate)
+- [ ] Provide an OV/EV cert or Azure Trusted Signing; verify `signtool verify /pa` on app,
+      uninstaller, installer; document the production signing flow.
 
 ## Done recently (do not redo)
 
-- Advanced training UI: split/seed, CV folds, tuning, class weight, calibration, `maxSeconds`,
-  per-column rename/type/ignore overrides (`apps/desktop/src/renderer/src/App.tsx`).
-- In-app **Predict** view: bundle + CSV, SHA-verified load, probability preview, drift warnings,
-  optional CSV output (`PredictPanel.tsx`).
-- **History** view: filters, pagination, delete, JSON/CSV export (`HistoryPanel.tsx`).
-- Result diagnostics: CV mean±std, tuning score + best params, permutation importance (± std),
-  Brier score, calibration/class-weight, dataset warnings, **ROC curve**, **calibration curve**,
-  **per-class precision/recall/F1/support**, **residual quantiles**.
-- Main/preload IPC: `dialog:chooseBundle`, `dialog:chooseSave`; typed `predict` and history methods.
-- Docs updated: `README.md`, `docs/architecture.md`, `docs/case-study.md`.
-
-## Resume here (next session)
-
-Status: renderer polish is complete; distribution/class-balance/residual charts are wired end-to-end
-(engine profile + metrics → contract → UI). Topbar responsive collapse and main error `aria-live`
-landed; contrast audit done. The tuning panel now exposes `searchSpace`/`defaultParams` from the
-engine (contract regenerated) and renders a best-vs-default comparison. All verification commands
-above pass and commits are pushed to `origin/main`.
-
-Next, in priority order:
-
-1. **Quick renderer wins:** inline per-column `rename`/`type` in the feature pane (today only in the
-   advanced panel); consolidate per-panel `.error` blocks into one error surface; edge-state sanity
-   pass (mismatched predict schema, empty history, tiny datasets).
-2. **Backend-dependent / heavy:** predicted-vs-actual scatter (optional); clean-directory
-   fresh-install offline check; code signing (blocked on a cert); V1.1/V2 model providers
-   (CatBoost/LightGBM/XGBoost) behind `ModelProvider`; renderer migration to `packages/ui`;
-   refresh docs screenshots.
-
-## Priority 1 — CI / release hardening
-
-- [x] `.github/workflows/ci.yml` desktop job now runs `typecheck` **and** `build` on every PR.
-- [x] Added `.github/workflows/release.yml`: on `v*` tags (or manual) it bundles the engine with
-      PyInstaller, builds the Windows installer (signing via `CSC_LINK`/`CSC_KEY_PASSWORD`
-      secrets), and uploads to a GitHub Release.
-- [x] Add TypeScript linting. ESLint + `@typescript-eslint` + `eslint-plugin-react-hooks` with a
-      `lint` script, wired into CI (`apps/desktop/eslint.config.mjs`).
-- [x] Lightweight desktop test harness (Vitest + @testing-library/react) for pure helpers
-      (`lib/format`, `lib/history`, `lib/storage`, `lib/summary`), wired into CI.
-
-## Priority 2 — Extend packaged verification
-
-- [x] `scripts/verify_packaged.mjs` now also opens **History** (asserts rows rendered) and
-      **Predict** (asserts the view renders), still failing on any external `http(s)`/`ws(s)` request.
-- [x] Fully drive a predict *scoring* run end-to-end via `LEANML_TEST` hooks
-      (`LEANML_TEST_BUNDLE`, `LEANML_TEST_CSV`, `LEANML_TEST_EXPORT_DIR`, `LEANML_TEST_SAVE_PATH`)
-      in `apps/desktop/src/main/index.ts`; `scripts/verify_packaged.mjs` now enables export, runs predict,
-      and asserts preview rows.
-- [ ] Re-run the clean-directory / fresh-install offline checks after adding those flows.
-
-## Priority 2.5 — UI/UX visibility backlog (no backend needed)
-
-The engine already returns everything below; these are renderer-only improvements. Files:
-`apps/desktop/src/renderer/src/App.tsx`, `PredictPanel.tsx`, `HistoryPanel.tsx`,
-`styles.css`.
-
-### Cross-view & shell
-- [x] Persist view + settings across reloads via `localStorage` (dataset path, advanced options,
-      history filters, last bundle) so users don't re-enter state each launch.
-- [x] Global engine status handling: when state is `starting`/`error`/`stopped`, show a blocking
-      banner with a **Retry** action and disable Train/Predict.
-- [ ] One consistent error surface (inline panel + toast) and an `aria-live="polite"` region for
-      progress/errors; avoid duplicated `.error` blocks per panel. (Main error now has
-      `role="alert"`/`aria-live`; still need to consolidate the per-panel `.error` blocks.)
-- [x] Keyboard navigation for the top view tabs (arrow keys, roving `tabindex`, Home/End) and
-      focus management when switching views (moves focus to the new card heading).
-- [x] Topbar gets crowded at ~800px (brand + 3 tabs + engine pill). Add a responsive collapse
-      (icon-only tabs already at 620px; verify 700–900px) and hide `pill-meta` earlier.
-      (`pill-meta`/`brand-sub` hide at ≤900px; brand text and gaps collapse at ≤780px.)
-- [x] Loading skeletons for Predict/History first paint and disabled states while engine is not ready.
-- [x] Deep-link CTAs: **Result → Predict** (prefill bundle path), **History → Configure**
-      ("train like this"), **History → open artifacts**.
-- [x] Copy-to-clipboard on paths, job ids, and tuning params (small copy icon + toast).
-- [x] Confirm before destructive actions: delete a history run requires a confirm step.
-- [x] `Ctrl/Cmd+Enter` to run Train (and Predict); documented in a help popover.
-
-### Dataset view (visibility of data)
-- [x] Feature distribution mini-charts in the Dataset card: numeric histograms/sparklines and
-      categorical top-N counts (profile now emits `min`/`max`/`mean`/`histogram` and `topValues`).
-- [x] Target/class balance indicator under stats (counts per class) for classification targets
-      (`classBalance`/`classBalanceColumn` in the profile contract).
-- [x] Make dataset warnings actionable: clicking a warning scrolls to / highlights that column in the
-      preview and feature pane.
-- [x] Column search/filter box in the feature pane for wide CSVs; show "N of M shown".
-- [ ] Inline per-column `rename`/`type` controls in the feature pane (today only in the advanced
-      panel, easy to miss). Keep advanced panel as the power view.
-- [x] Per-column hover tooltip with min/max/mean/unique/missing (from profile stats) and target
-      highlight.
-
-### Configure view
-- [x] "Reset advanced to defaults" button; show a changed-from-default marker on the advanced
-      summary.
-- [x] Tooltip/help text for each advanced option (CV, tuning, calibration, class weight, budget)
-      explaining trade-offs and cost.
-- [x] Inline validation instead of silent clamps (e.g. test split 5–50%, folds 2–10, iterations ≥1)
-      with a visible message.
-- [x] Model cards: capability chips (supports calibration / class weights / tuning / CV), a
-      "recommended for this task/size" hint, and disable models the engine can't run.
-- [x] Respect engine `capabilities` from the handshake: hide/disable advanced options the engine
-      doesn't advertise.
-- [x] Live estimate of train/test row counts as the split changes, and resolved export filename.
-
-### Result view
-- [x] **Confusion matrix heatmap** (data already in `metrics.confusionMatrix`) with row/column labels
-      and a legend.
-- [x] ROC/calibration charts: axis labels, 0.0/0.5/1.0 ticks, and a numeric text summary for
-      screen readers.
-- [x] Per-fold CV scores list/sparkline (currently only mean±std) so variance is visible.
-- [x] Tuning panel: show search space, best params **vs** defaults, and iterations/folds used.
-      (Engine now emits `searchSpace`/`defaultParams`; contract + UI comparison and search-space
-      list landed.)
-- [x] Feature importance: add a sort toggle, show sign for linear models, and tooltips defining
-      permutation vs impurity importance.
-- [x] Regression: residual histogram or predicted-vs-actual scatter (not just quantile chips).
-      (Residual histogram rendered from `metrics.residualHistogram`; predicted-vs-actual scatter
-      remains optional.)
-- [x] Show run metadata (dataset path, target, class labels, timing, params) in a collapsible
-      summary; add "Export metrics JSON" and "Copy summary".
-- [x] "Predict with this bundle" CTA from the result card when a bundle was exported.
-
-### Predict view
-- [x] After choosing a bundle, show its metadata (task, target, feature list, labels, classes) so
-      users know what they loaded before scoring.
-- [x] Drag-and-drop CSV support in addition to the picker.
-- [x] Prediction column-override editor (engine `columns` is already supported by the request).
-- [x] Visualize probabilities: per-class bars and highlight the predicted class / confidence.
-- [x] Preflight: warn about missing required feature columns or unexpected extras before running.
-- [x] Paginate larger previews ("showing N of M") with a controlled `previewLimit`.
-- [x] After writing a CSV, add "Open output folder" / "Open file" actions and a toast with the path.
-
-### History view
-- [x] Auto-apply filters with a short debounce; show an active-filter chip row with one-click
-      clearing.
-- [x] Sortable columns (date, model, metric, timing) and relative timestamps ("2m ago").
-- [x] Row detail drawer: metrics, CV, tuning, artifacts, and a copyable bundle path.
-- [x] Per-row quick actions: open artifact folder, "train like this", delete (with confirm).
-- [x] Show CV score (and Brier for classification) in the table, not just the primary metric.
-- [x] Compare two selected runs side-by-side (metric deltas) — high-value for iteration.
-- [x] Empty state CTA: "Train your first model" that jumps to the Train view.
-
-### Progress & feedback
-- [x] ETA + elapsed time and a phase timeline.
-- [x] Persistent job indicator: a mini progress chip in the topbar visible from any view, with
-      Cancel available without switching back to Train.
-- [x] Completed toasts link to the relevant Result entry.
-
-### Accessibility & tables
-- [x] `aria-live` announcements for progress milestones and errors; `role="alert"` on errors.
-- [x] Table `<caption>` + `scope="col"` on all data tables (preview, per-class, confusion, history,
-      predict).
-- [x] Contrast/legibility audit of muted text (`--muted`) and warning colors on dark backgrounds.
-      (`--muted: #93a4c1` on `--bg: #060a14` is ~7.7:1; warning/danger colors already use brighter
-      variants. Revisit only if new surfaces introduce lighter backgrounds.)
-- [x] Verify reduced-motion still disables the new chart/bar animations and `@number-flow`.
-
-### Quick wins (low risk, do first)
-- [x] Persist view + advanced options
-- [x] Confirm-delete runs
-- [x] Bundle metadata summary on Predict
-- [x] "Predict with bundle" CTA
-- [x] Reset advanced to defaults
-- [x] Copy paths / job ids / tuning params
-- [x] Axis labels + screen-reader summaries on charts
-- [x] Debounced history auto-apply
-- [x] Confusion-matrix heatmap
-- [x] Run details + Copy summary + Export metrics JSON
-
-## Priority 3 — Code signing (blocked: needs a certificate)
-
-- [ ] Wiring exists (`CSC_LINK`/`CSC_KEY_PASSWORD`, `scripts/sign-dev.ps1`). To remove SmartScreen
-      warnings, provide a real OV/EV code-signing certificate or configure **Azure Trusted
-      Signing**, then verify `signtool verify /pa` on app, uninstaller, and installer.
-- [ ] Document the production signing flow in `README.md` once a cert is available.
-
-## Priority 4 — V1.1 / V2 model providers (architecture-only today)
-
-- [ ] Implement optional providers behind the existing `ModelProvider` contract in
-      `apps/engine/src/leanml_engine/models/registry.py`:
-      - V1.1: LightGBM and XGBoost (classification + regression).
-      - V2: small CPU Torch MLP (classification + regression).
-- [ ] Keep them optional (extras in `apps/engine/pyproject.toml`) so the default install stays
-      lean; extend the handshake `capabilities.models` list and `MODEL_META` in `App.tsx`.
-- [ ] Add unit + golden tests and benchmark entries (`scripts/benchmark.py`, `docs/benchmarks.md`).
-- [ ] Confirm PyInstaller `apps/engine/build/engine.spec` bundles any new native deps.
-
-## Priority 5 — Architecture / polish (lower urgency)
-
-- [ ] Move the renderer into `packages/ui` (currently lives in `apps/desktop/src/renderer`) as the
-      architecture notes intend. Extract the three views into shared components.
-- [ ] Refresh `docs/images/desktop-workbench.png` and `desktop-result.png` to show the advanced
-      panel, predict view, history view, and the new charts.
-- [ ] Sanity-check empty/edge states: predict with a mismatched schema, history with 0 runs,
-      regression results without residual quantiles, class weight on regression is hidden.
+- Product rename to LeanML across app, packages, engine, installer, docs, CI.
+- Tuning panel exposes `searchSpace`/`defaultParams` with best-vs-default UI.
+- From-scratch histogram gradient boosting (NumPy) + tests + benchmark + writeup.
+- Distribution/class-balance/residual charts wired engine -> contract -> UI.
+- Predict/History views, deep-links, copy-to-clipboard, confirm-delete, keyboard nav, responsive
+  topbar, accessible error `aria-live`, loading skeletons.
+- ESLint + Vitest harness, CI typecheck/build/lint/test, release workflow.
 
 ## Known-good references
 
 - Contracts are the source of truth: `packages/contracts/schemas/v1/*.schema.json`; regenerate with
-  `pnpm generate:contracts` and never hand-edit `packages/contracts/generated/v1.ts`.
-- Engine result keys for diagnostics live in
-  `apps/engine/src/leanml_engine/evaluation/metrics.py`
-  (`rocCurve`, `calibrationCurve`, `perClass`, `confusionMatrix`, `residualQuantiles`, `brierScore`).
-- Bundle loading / drift checks: `apps/engine/src/leanml_engine/inference/predict.py`.
+  `pnpm generate:contracts`; never hand-edit `packages/contracts/generated/v1.ts`.
+- Dataset profile / task inference: `apps/engine/src/leanml_engine/data/schema.py`.
+- Result diagnostics: `apps/engine/src/leanml_engine/evaluation/metrics.py`.
+- From-scratch GBM: `apps/engine/src/leanml_engine/models/hist_gbm.py`, tests in
+  `apps/engine/tests/unit/test_hist_gbm.py`, benchmark `scripts/benchmark_hist_gbm.py`.
 - IPC bridge: `apps/desktop/src/main/index.ts`, `engine.ts`, `src/preload/index.ts`,
   `src/shared/types.ts`, `src/renderer/src/env.d.ts`.
