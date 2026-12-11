@@ -1,4 +1,4 @@
-"""Versioned `.tinytrain` model bundle and self-contained HTML report."""
+"""Versioned `.leanml` model bundle and self-contained HTML report."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import joblib
 
 BUNDLE_FORMAT_VERSION = "1"
 
-PREDICT_SCRIPT = '''"""Batch inference for a TinyTrain bundle.
+PREDICT_SCRIPT = '''"""Batch inference for a LeanML bundle.
 
 Usage:
     python predict.py INPUT.csv [OUTPUT.csv]
@@ -272,7 +272,7 @@ def _report_html(
     rows = result.get("rows") or {}
     short_hash = html.escape(bundle_sha256[:16]) if bundle_sha256 else "n/a"
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>TinyTrain report</title>
+<html lang="en"><head><meta charset="utf-8"><title>LeanML report</title>
 <style>
 body{{font-family:'Segoe UI',system-ui,sans-serif;margin:40px;color:#0f172a;max-width:960px}}
 h1{{margin-bottom:4px}}h2{{margin-top:28px;font-size:1.1rem}}
@@ -283,7 +283,7 @@ td,th{{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;font-size:0.9re
 thead th{{background:#f1f5f9}}
 code{{background:#f1f5f9;padding:2px 6px;border-radius:4px}}
 </style></head><body>
-<h1>TinyTrain Model Report</h1>
+<h1>LeanML Model Report</h1>
 <p class="muted">Generated {html.escape(created_at)} · SHA-256 <code>{short_hash}</code></p>
 <table><tbody>
 <tr><td>Task</td><td>{html.escape(str(result.get("task")))}</td></tr>
@@ -356,7 +356,7 @@ def write_bundle(
     manifest = {
         "bundleFormatVersion": BUNDLE_FORMAT_VERSION,
         "bundleSha256": bundle_sha256,
-        "engineVersion": _version("tinytrain-engine"),
+        "engineVersion": _version("leanml-engine"),
         "createdAt": created_at,
         "task": result.get("task"),
         "model": result.get("model"),

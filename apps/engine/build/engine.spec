@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for the TinyTrain engine sidecar (onedir).
+# PyInstaller spec for the LeanML engine sidecar (onedir).
 from pathlib import Path
 
 SPEC_DIR = Path(SPECPATH).resolve()  # apps/engine/build
@@ -14,11 +14,11 @@ a = Analysis(
     hiddenimports=[
         "joblib",
         "pyarrow",
-        "tinytrain_engine.export.bundle",
-        "tinytrain_engine.inference.predict",
-        "tinytrain_engine.protocol.server",
-        "tinytrain_engine.storage.store",
-        "tinytrain_engine.worker",
+        "leanml_engine.export.bundle",
+        "leanml_engine.inference.predict",
+        "leanml_engine.protocol.server",
+        "leanml_engine.storage.store",
+        "leanml_engine.worker",
     ],
     hookspath=[],
     hooksconfig={},
@@ -34,7 +34,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="tinytrain-engine",
+    name="leanml-engine",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -48,5 +48,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="tinytrain-engine",
+    name="leanml-engine",
 )

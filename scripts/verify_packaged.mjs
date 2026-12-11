@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Offline smoke test for a packaged TinyTrain build.
+ * Offline smoke test for a packaged LeanML build.
  *
  * Launches the given executable with the Chrome DevTools Protocol enabled,
  * records every network request the renderer makes, then drives the full flow
@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const exe = resolve(
-  process.argv[2] ?? resolve(repoRoot, 'artifacts/installers/win-unpacked/TinyTrain.exe')
+  process.argv[2] ?? resolve(repoRoot, 'artifacts/installers/win-unpacked/LeanML.exe')
 )
 const port = Number(process.argv[3] ?? 9336)
 
@@ -26,7 +26,7 @@ if (!existsSync(exe)) {
   process.exit(2)
 }
 
-const bundleDir = mkdtempSync(join(tmpdir(), 'tinytrain-verify-'))
+const bundleDir = mkdtempSync(join(tmpdir(), 'leanml-verify-'))
 console.log(`bundles: ${bundleDir}`)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -35,9 +35,9 @@ const child = spawn(exe, [`--remote-debugging-port=${port}`], {
   windowsHide: false,
   env: {
     ...process.env,
-    TINYTRAIN_TEST: '1',
-    TINYTRAIN_TEST_EXPORT_DIR: bundleDir,
-    TINYTRAIN_TEST_BUNDLE: bundleDir
+    LEANML_TEST: '1',
+    LEANML_TEST_EXPORT_DIR: bundleDir,
+    LEANML_TEST_BUNDLE: bundleDir
   }
 })
 
@@ -292,7 +292,7 @@ try {
   } catch {}
   spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
   await sleep(800)
-  if (process.env.TINYTRAIN_KEEP !== '1') {
+  if (process.env.LEANML_KEEP !== '1') {
     try {
       rmSync(bundleDir, { recursive: true, force: true })
     } catch {

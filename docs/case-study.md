@@ -1,6 +1,6 @@
 # Case study: training a classifier offline on a low-spec laptop
 
-TinyTrain is built for a specific, common situation: you have a CSV, a CPU-only
+LeanML is built for a specific, common situation: you have a CSV, a CPU-only
 laptop (about 16 GB of RAM), and no reliable network or no willingness to upload
 your data. This walkthrough trains a model end to end — import, profile, shape
 the feature set, train, evaluate, and export — without a single network request.
@@ -52,7 +52,7 @@ Top features by importance: `petal width (cm)`, `petal length (cm)`,
 
 ### 4. Export
 
-Enabling export writes a self-contained `.tinytrain` bundle plus a standalone
+Enabling export writes a self-contained `.leanml` bundle plus a standalone
 HTML report and a `predict.py` script, so the trained model can be reused without
 the app.
 
@@ -87,9 +87,9 @@ bundle — nothing is fetched at runtime.
 
 ```powershell
 # Install and run the packaged app
-pnpm --filter @tinytrain/desktop run package
+pnpm --filter @leanml/desktop run package
 # ...or drive it headlessly against a build:
-node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\TinyTrain.exe
+node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\LeanML.exe
 ```
 
 ## Limitations

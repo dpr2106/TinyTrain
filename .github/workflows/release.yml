@@ -47,7 +47,7 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: pnpm --filter @tinytrain/desktop run package
+        run: pnpm --filter @leanml/desktop run package
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v2

@@ -4,7 +4,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from tinytrain_engine.storage.store import (
+from leanml_engine.storage.store import (
     count_runs,
     delete_run,
     export_runs,

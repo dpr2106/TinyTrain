@@ -216,6 +216,8 @@ export interface TrainingResult {
     scoring?: string
     bestScore?: number
     bestParams?: Record<string, unknown>
+    defaultParams?: Record<string, unknown>
+    searchSpace?: Record<string, unknown>
     [key: string]: unknown
   } | null
   classWeight?: "none" | "balanced"

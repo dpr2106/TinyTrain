@@ -1,9 +1,9 @@
 {
-  "name": "@tinytrain/desktop",
+  "name": "@leanml/desktop",
   "version": "0.0.1",
   "private": true,
-  "description": "TinyTrain Electron desktop shell",
-  "author": "TinyTrain",
+  "description": "LeanML Electron desktop shell",
+  "author": "LeanML",
   "license": "UNLICENSED",
   "main": "./out/main/index.js",
   "scripts": {
@@ -21,7 +21,7 @@
     "@number-flow/react": "^0.6.2",
     "@radix-ui/react-select": "^2.4.2",
     "@radix-ui/react-tooltip": "^1.4.2",
-    "@tinytrain/contracts": "workspace:*",
+    "@leanml/contracts": "workspace:*",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^15.0.1",
     "lucide-react": "^1.88.0",

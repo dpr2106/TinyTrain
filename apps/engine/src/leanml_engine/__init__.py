@@ -1,4 +1,4 @@
-"""TinyTrain training engine."""
+"""LeanML training engine."""
 
 from __future__ import annotations
 

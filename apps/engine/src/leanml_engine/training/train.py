@@ -169,6 +169,7 @@ def _tune(
         raise InsufficientData("could not produce a finite validation score during tuning")
 
     tuned = clone(pipeline).set_params(**best_params)
+    defaults = pipeline.get_params(deep=True)
     info = {
         "strategy": "random",
         "iterations": int(total),
@@ -176,6 +177,15 @@ def _tune(
         "scoring": scoring,
         "bestScore": float(best_score),
         "bestParams": {str(key): _param_value(value) for key, value in best_params.items()},
+        "defaultParams": {
+            str(key): _param_value(defaults[key])
+            for key in space
+            if key in defaults
+        },
+        "searchSpace": {
+            str(key): [_param_value(value) for value in values]
+            for key, values in space.items()
+        },
     }
     return tuned, info
 

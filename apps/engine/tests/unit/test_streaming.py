@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from tinytrain_engine.data import cache
-from tinytrain_engine.data.schema import preview_parquet, profile_parquet
+from leanml_engine.data import cache
+from leanml_engine.data.schema import preview_parquet, profile_parquet
 
 
 def _write_large_csv(path: Path) -> None:

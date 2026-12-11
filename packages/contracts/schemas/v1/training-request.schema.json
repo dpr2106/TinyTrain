@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.tinytrain.local/v1/training-request.schema.json",
+  "$id": "https://schemas.leanml.local/v1/training-request.schema.json",
   "title": "TrainingRequest",
   "type": "object",
   "additionalProperties": false,

@@ -87,6 +87,6 @@ const api = {
   }
 }
 
-contextBridge.exposeInMainWorld('tinytrain', api)
+contextBridge.exposeInMainWorld('leanml', api)
 
-export type TinyTrainApi = typeof api
+export type LeanMLApi = typeof api

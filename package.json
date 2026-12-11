@@ -1,16 +1,16 @@
 {
-  "name": "tinytrain",
+  "name": "leanml",
   "version": "0.0.1",
   "private": true,
   "description": "Offline desktop classical-ML training for low-spec computers",
   "scripts": {
-    "dev": "pnpm --filter @tinytrain/desktop dev",
-    "build": "pnpm --filter @tinytrain/desktop build",
-    "package": "pnpm --filter @tinytrain/desktop package",
+    "dev": "pnpm --filter @leanml/desktop dev",
+    "build": "pnpm --filter @leanml/desktop build",
+    "package": "pnpm --filter @leanml/desktop package",
     "test:py": "uv run --project apps/engine pytest -m \"not perf\"",
     "test:contract": "uv run --project apps/engine pytest apps/engine/tests/contract",
-    "test:desktop": "pnpm --filter @tinytrain/desktop run test",
-    "lint": "pnpm --filter @tinytrain/desktop run lint",
+    "test:desktop": "pnpm --filter @leanml/desktop run test",
+    "lint": "pnpm --filter @leanml/desktop run lint",
     "generate:contracts": "node scripts/generate-contracts.mjs",
     "check:contracts": "node scripts/generate-contracts.mjs --check",
     "verify": "pnpm test:py"

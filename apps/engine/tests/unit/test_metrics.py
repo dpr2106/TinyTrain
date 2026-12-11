@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from tinytrain_engine.evaluation.metrics import classification_metrics, regression_metrics
+from leanml_engine.evaluation.metrics import classification_metrics, regression_metrics
 
 
 def test_classification_metrics_perfect() -> None:

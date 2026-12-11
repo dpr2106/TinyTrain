@@ -37,7 +37,7 @@ let lastStatus: unknown = null
 const engine = new EngineClient()
 
 function testMode(): boolean {
-  return process.env['TINYTRAIN_TEST'] === '1'
+  return process.env['LEANML_TEST'] === '1'
 }
 
 function testOverride(name: string): string | null {
@@ -366,7 +366,7 @@ app.whenReady().then(() => {
   ipcMain.handle('dataset:samplePath', () => engine.sampleDatasetPath())
 
   ipcMain.handle('dataset:chooseFile', async (): Promise<PathChoice> => {
-    const override = testOverride('TINYTRAIN_TEST_CSV')
+    const override = testOverride('LEANML_TEST_CSV')
     if (override) {
       return { canceled: false, path: override }
     }
@@ -431,7 +431,7 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('dialog:chooseDirectory', async (): Promise<PathChoice> => {
-    const override = testOverride('TINYTRAIN_TEST_EXPORT_DIR')
+    const override = testOverride('LEANML_TEST_EXPORT_DIR')
     if (override) {
       return { canceled: false, path: override }
     }
@@ -448,7 +448,7 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('dialog:chooseBundle', async (): Promise<PathChoice> => {
-    const override = testOverride('TINYTRAIN_TEST_BUNDLE')
+    const override = testOverride('LEANML_TEST_BUNDLE')
     if (override) {
       return { canceled: false, path: override }
     }
@@ -467,7 +467,7 @@ app.whenReady().then(() => {
   ipcMain.handle(
     'dialog:chooseSave',
     async (_event, value: unknown): Promise<PathChoice> => {
-      const override = testOverride('TINYTRAIN_TEST_SAVE_PATH')
+      const override = testOverride('LEANML_TEST_SAVE_PATH')
       if (override) {
         return { canceled: false, path: override }
       }

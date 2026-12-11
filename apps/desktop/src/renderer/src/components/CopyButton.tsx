@@ -15,7 +15,7 @@ export default function CopyButton({
 
   const copy = async (): Promise<void> => {
     try {
-      await window.tinytrain.copyText(value)
+      await window.leanml.copyText(value)
       setCopied(true)
       toast.success('Copied', { description: label })
       window.setTimeout(() => setCopied(false), 1500)

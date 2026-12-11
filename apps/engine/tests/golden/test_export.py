@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 
-from tinytrain_engine.training.train import train_from_frame
+from leanml_engine.training.train import train_from_frame
 
 
 def _frame() -> pd.DataFrame:
@@ -81,7 +81,7 @@ def test_export_bundle_and_predict(tmp_path: Path) -> None:
     assert manifest["labels"] == [str(label) for label in pipeline.classes_]
 
     report = Path(artifacts["reportPath"]).read_text(encoding="utf-8")
-    assert "TinyTrain" in report
+    assert "LeanML" in report
     assert "accuracy" in report.lower()
     assert "<svg" in report
     assert "SHA-256" in report

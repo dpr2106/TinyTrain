@@ -166,9 +166,9 @@ const DEFAULT_DATASET: PersistedDataset = {
   model: ''
 }
 
-const SETTINGS_KEY = 'tinytrain.settings'
-const DATASET_KEY = 'tinytrain.dataset'
-const VIEW_KEY = 'tinytrain.view'
+const SETTINGS_KEY = 'leanml.settings'
+const DATASET_KEY = 'leanml.dataset'
+const VIEW_KEY = 'leanml.view'
 
 function isView(value: unknown): value is AppView {
   return value === 'train' || value === 'predict' || value === 'history'
@@ -458,6 +458,17 @@ function Gauge({ value, label }: { value: number; label: string }): JSX.Element 
       </div>
     </div>
   )
+}
+
+function paramText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map((entry) => String(entry)).join(', ')
+  }
+  return typeof value === 'string' ? value : formatCell(value)
+}
+
+function paramLabel(key: string): string {
+  return key.includes('__') ? key.slice(key.lastIndexOf('__') + 2) : key
 }
 
 function toPoints(xs: unknown[], ys: unknown[], invertY = false): Array<[number, number]> {
@@ -760,7 +771,7 @@ export default function App(): JSX.Element {
   }, [])
 
   const refreshHandshake = useCallback(async (): Promise<void> => {
-    const value = await window.tinytrain.handshake()
+    const value = await window.leanml.handshake()
     const payload = value as Json
     setHandshake(payload)
     const available = parseModels(payload)
@@ -776,14 +787,14 @@ export default function App(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    const offStatus = window.tinytrain.onStatus((value) => setStatus(value as Json))
-    const offEvent = window.tinytrain.onEvent((value) => {
+    const offStatus = window.leanml.onStatus((value) => setStatus(value as Json))
+    const offEvent = window.leanml.onEvent((value) => {
       const event = value as { method: string; params: ProgressState }
       if (event.method === 'training.progress') {
         setProgress(event.params)
       }
     })
-    window.tinytrain
+    window.leanml
       .getStatus()
       .then((value) => setStatus(value as Json))
       .catch(() => undefined)
@@ -859,7 +870,7 @@ export default function App(): JSX.Element {
     setError(null)
     setStatus({ state: 'restarting…' } as Json)
     try {
-      const response = await window.tinytrain.restartEngine()
+      const response = await window.leanml.restartEngine()
       if (!response.ok) {
         throw new Error(friendlyError(response.error))
       }
@@ -915,8 +926,8 @@ export default function App(): JSX.Element {
         setModel(restore.model)
       }
 
-      const inspectPromise = window.tinytrain.inspectDataset({ path })
-      const previewPromise = window.tinytrain.previewDataset({ path, limit: PREVIEW_ROWS })
+      const inspectPromise = window.leanml.inspectDataset({ path })
+      const previewPromise = window.leanml.previewDataset({ path, limit: PREVIEW_ROWS })
 
       try {
         const response = await inspectPromise
@@ -981,7 +992,7 @@ export default function App(): JSX.Element {
 
   const chooseCsv = useCallback(async (): Promise<void> => {
     try {
-      const choice = await window.tinytrain.chooseCsv()
+      const choice = await window.leanml.chooseCsv()
       if (choice.canceled || !choice.path) {
         return
       }
@@ -994,7 +1005,7 @@ export default function App(): JSX.Element {
 
   const loadSample = useCallback(async (): Promise<void> => {
     try {
-      const path = await window.tinytrain.sampleDatasetPath()
+      const path = await window.leanml.sampleDatasetPath()
       setDatasetPath(path)
       await inspect(path)
     } catch (err) {
@@ -1003,7 +1014,7 @@ export default function App(): JSX.Element {
   }, [inspect])
 
   useEffect(() => {
-    const unsubscribe = window.tinytrain.onFileDropped((path) => {
+    const unsubscribe = window.leanml.onFileDropped((path) => {
       setDatasetPath(path)
       void inspect(path)
     })
@@ -1120,7 +1131,7 @@ export default function App(): JSX.Element {
 
   const chooseExportDir = useCallback(async (): Promise<string | null> => {
     try {
-      const choice = await window.tinytrain.chooseDirectory()
+      const choice = await window.leanml.chooseDirectory()
       if (choice.canceled || !choice.path) {
         return null
       }
@@ -1309,7 +1320,7 @@ export default function App(): JSX.Element {
       if (exportEnabled && !destination) {
         return
       }
-      const response = await window.tinytrain.train({
+      const response = await window.leanml.train({
         datasetPath,
         target,
         model: activeModel,
@@ -1397,7 +1408,7 @@ export default function App(): JSX.Element {
 
   const cancel = useCallback(async (): Promise<void> => {
     try {
-      await window.tinytrain.cancel()
+      await window.leanml.cancel()
     } catch (err) {
       setError(String(err))
     }
@@ -1474,6 +1485,22 @@ export default function App(): JSX.Element {
     tuningParams && Object.keys(tuningParams).length > 0
       ? JSON.stringify(tuningParams, null, 2)
       : null
+  const tuningDefaults =
+    tuning && tuning['defaultParams'] && typeof tuning['defaultParams'] === 'object'
+      ? (tuning['defaultParams'] as Json)
+      : null
+  const tuningSpace =
+    tuning && tuning['searchSpace'] && typeof tuning['searchSpace'] === 'object'
+      ? (tuning['searchSpace'] as Json)
+      : null
+  const tuningCompare =
+    tuningParams && Object.keys(tuningParams).length > 0
+      ? Object.keys(tuningParams).map((key) => ({
+          key,
+          best: tuningParams[key],
+          defaultValue: tuningDefaults?.[key]
+        }))
+      : []
 
   const rocCurve =
     metrics?.['rocCurve'] && typeof metrics['rocCurve'] === 'object'
@@ -1558,7 +1585,7 @@ export default function App(): JSX.Element {
       return
     }
     try {
-      await window.tinytrain.copyText(summaryText)
+      await window.leanml.copyText(summaryText)
       toast.success('Run summary copied')
     } catch (err) {
       toast.error('Copy failed', { description: String(err) })
@@ -1571,15 +1598,15 @@ export default function App(): JSX.Element {
     }
     try {
       const jobId = typeof result['jobId'] === 'string' ? result['jobId'] : 'run'
-      const choice = await window.tinytrain.chooseSave({
+      const choice = await window.leanml.chooseSave({
         title: 'Export run metrics',
-        defaultPath: `tinytrain-${jobId}.json`,
+        defaultPath: `leanml-${jobId}.json`,
         filters: [{ name: 'JSON', extensions: ['json'] }]
       })
       if (choice.canceled || !choice.path) {
         return
       }
-      const response = await window.tinytrain.saveText({
+      const response = await window.leanml.saveText({
         path: choice.path,
         contents: buildMetricsExport(result)
       })
@@ -1638,7 +1665,7 @@ export default function App(): JSX.Element {
                 ))}
               </div>
               <div className="brand-text">
-                <span className="brand-name">TinyTrain</span>
+                <span className="brand-name">LeanML</span>
                 <span className="brand-sub">offline ml studio</span>
               </div>
             </div>
@@ -3284,6 +3311,50 @@ export default function App(): JSX.Element {
                         <pre className="diag-params">{tuningJson}</pre>
                       </div>
                     )}
+                    {tuningCompare.length > 0 && (
+                      <div className="param-block">
+                        <div className="param-head">
+                          <span className="field-label">Best vs default</span>
+                        </div>
+                        <div className="tuning-compare">
+                          <div className="tuning-compare-row is-head">
+                            <span className="tuning-compare-key">param</span>
+                            <span className="tuning-compare-value is-best">best</span>
+                            <span className="tuning-compare-value is-default">default</span>
+                          </div>
+                          {tuningCompare.map((entry) => (
+                            <div className="tuning-compare-row" key={entry.key}>
+                              <span className="tuning-compare-key">
+                                {paramLabel(entry.key)}
+                              </span>
+                              <span className="tuning-compare-value is-best">
+                                {paramText(entry.best)}
+                              </span>
+                              <span className="tuning-compare-value is-default">
+                                {entry.defaultValue === undefined
+                                  ? '—'
+                                  : paramText(entry.defaultValue)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {tuningSpace && Object.keys(tuningSpace).length > 0 && (
+                      <div className="param-block">
+                        <div className="param-head">
+                          <span className="field-label">Search space</span>
+                        </div>
+                        <ul className="search-space">
+                          {Object.entries(tuningSpace).map(([key, values]) => (
+                            <li key={key}>
+                              <span>{paramLabel(key)}</span>
+                              <code>{paramText(values)}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </motion.div>
                 )}
 
@@ -3365,7 +3436,7 @@ export default function App(): JSX.Element {
                         <button
                           type="button"
                           className="btn btn-ghost"
-                          onClick={() => void window.tinytrain.openPath(reportPath)}
+                          onClick={() => void window.leanml.openPath(reportPath)}
                         >
                           <FileText size={16} /> Open report
                         </button>
@@ -3374,7 +3445,7 @@ export default function App(): JSX.Element {
                         <button
                           type="button"
                           className="btn btn-ghost"
-                          onClick={() => void window.tinytrain.openPath(bundleDir)}
+                          onClick={() => void window.leanml.openPath(bundleDir)}
                         >
                           <FolderOpen size={16} /> Open model folder
                         </button>

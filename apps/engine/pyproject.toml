@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "tinytrain-engine"
+name = "leanml-engine"
 version = "0.1.0"
-description = "TinyTrain training engine (offline, CPU-only, tabular ML)"
+description = "LeanML training engine (offline, CPU-only, tabular ML)"
 requires-python = ">=3.12"
 dependencies = [
   "pandas>=2.2",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tinytrain-engine = "tinytrain_engine.__main__:main"
+leanml-engine = "leanml_engine.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -28,7 +28,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tinytrain_engine"]
+packages = ["src/leanml_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

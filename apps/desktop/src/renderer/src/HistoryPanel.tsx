@@ -54,7 +54,7 @@ interface PersistedFilters {
 }
 
 const PAGE_SIZE = 20
-const STORAGE_KEY = 'tinytrain.history'
+const STORAGE_KEY = 'leanml.history'
 const DEFAULT_FILTERS: PersistedFilters = {
   task: '',
   model: '',
@@ -130,7 +130,7 @@ export default function HistoryPanel({
       setLoading(true)
       setError(null)
       try {
-        const response = await window.tinytrain.listHistory({
+        const response = await window.leanml.listHistory({
           ...filters(),
           limit: PAGE_SIZE,
           offset: nextOffset
@@ -201,7 +201,7 @@ export default function HistoryPanel({
       setDeletingId(id)
       setError(null)
       try {
-        const response = await window.tinytrain.deleteHistory({ id })
+        const response = await window.leanml.deleteHistory({ id })
         if (response.ok) {
           toast.success('Run deleted')
           setConfirmingId(null)
@@ -224,9 +224,9 @@ export default function HistoryPanel({
   const exportRuns = useCallback(
     async (format: 'json' | 'csv'): Promise<void> => {
       try {
-        const choice = await window.tinytrain.chooseSave({
+        const choice = await window.leanml.chooseSave({
           title: `Export history as ${format.toUpperCase()}`,
-          defaultPath: `tinytrain-history.${format}`,
+          defaultPath: `leanml-history.${format}`,
           filters: [{ name: format.toUpperCase(), extensions: [format] }]
         })
         if (choice.canceled || !choice.path) {
@@ -237,7 +237,7 @@ export default function HistoryPanel({
           format,
           ...filters()
         }
-        const response = await window.tinytrain.exportHistory(options)
+        const response = await window.leanml.exportHistory(options)
         if (response.ok) {
           toast.success('History exported', {
             description: `${response.result.count} runs → ${response.result.path}`
@@ -575,7 +575,7 @@ export default function HistoryPanel({
                             className="icon-button"
                             title="Open artifact folder"
                             onClick={() =>
-                              void window.tinytrain.showItemInFolder(artifactPath(run) as string)
+                              void window.leanml.showItemInFolder(artifactPath(run) as string)
                             }
                           >
                             <FolderOpen size={14} />

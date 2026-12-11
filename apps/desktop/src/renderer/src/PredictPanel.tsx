@@ -42,7 +42,7 @@ interface PersistedPredictState {
   overrides: Record<string, ColumnOverride>
 }
 
-const STORAGE_KEY = 'tinytrain.predict'
+const STORAGE_KEY = 'leanml.predict'
 const DEFAULT_STATE: PersistedPredictState = {
   artifactPath: null,
   datasetPath: null,
@@ -92,7 +92,7 @@ export default function PredictPanel({
   const [progress, setProgress] = useState<ProgressState | null>(null)
 
   useEffect(() => {
-    const off = window.tinytrain.onEvent((value) => {
+    const off = window.leanml.onEvent((value) => {
       const event = value as { method: string; params: ProgressState }
       if (event.method === 'prediction.progress') {
         setProgress(event.params)
@@ -117,7 +117,7 @@ export default function PredictPanel({
       return
     }
     let cancelled = false
-    void window.tinytrain
+    void window.leanml
       .readBundleManifest(artifactPath)
       .then((response) => {
         if (cancelled) {
@@ -153,7 +153,7 @@ export default function PredictPanel({
       return
     }
     let cancelled = false
-    void window.tinytrain
+    void window.leanml
       .inspectDataset({ path: datasetPath })
       .then((response) => {
         if (cancelled) {
@@ -173,7 +173,7 @@ export default function PredictPanel({
 
   const chooseBundle = useCallback(async (): Promise<void> => {
     try {
-      const choice = await window.tinytrain.chooseBundle()
+      const choice = await window.leanml.chooseBundle()
       if (choice.canceled || !choice.path) {
         return
       }
@@ -187,7 +187,7 @@ export default function PredictPanel({
 
   const chooseCsv = useCallback(async (): Promise<void> => {
     try {
-      const choice = await window.tinytrain.chooseCsv()
+      const choice = await window.leanml.chooseCsv()
       if (choice.canceled || !choice.path) {
         return
       }
@@ -201,7 +201,7 @@ export default function PredictPanel({
 
   const chooseOutput = useCallback(async (): Promise<void> => {
     try {
-      const choice = await window.tinytrain.chooseSave({
+      const choice = await window.leanml.chooseSave({
         title: 'Save predictions CSV',
         defaultPath: 'predictions.csv',
         filters: [{ name: 'CSV', extensions: ['csv'] }]
@@ -216,7 +216,7 @@ export default function PredictPanel({
   }, [])
 
   useEffect(() => {
-    const unsubscribe = window.tinytrain.onFileDropped((path) => {
+    const unsubscribe = window.leanml.onFileDropped((path) => {
       setDatasetPath(path)
       setResult(null)
       setError(null)
@@ -295,7 +295,7 @@ export default function PredictPanel({
       setResult(null)
       setProgress(null)
       try {
-        const response = await window.tinytrain.predict({
+        const response = await window.leanml.predict({
           artifactPath,
           datasetPath,
           previewLimit: limit,
@@ -326,7 +326,7 @@ export default function PredictPanel({
 
   const cancel = useCallback(async (): Promise<void> => {
     try {
-      await window.tinytrain.cancel()
+      await window.leanml.cancel()
     } catch (err) {
       setError(String(err))
     }
@@ -560,7 +560,7 @@ export default function PredictPanel({
               <button
                 type="button"
                 className="link-button"
-                onClick={() => void window.tinytrain.openPath(String(result.outputPath))}
+                onClick={() => void window.leanml.openPath(String(result.outputPath))}
               >
                 Open file
               </button>
@@ -570,7 +570,7 @@ export default function PredictPanel({
                 type="button"
                 className="link-button"
                 onClick={() =>
-                  void window.tinytrain.showItemInFolder(String(result.outputPath))
+                  void window.leanml.showItemInFolder(String(result.outputPath))
                 }
               >
                 Open folder

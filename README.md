@@ -1,8 +1,11 @@
-# TinyTrain
+# LeanML
 
-TinyTrain is a desktop app that makes classical machine-learning training accessible on
+LeanML is a desktop app that makes classical machine-learning training accessible on
 ordinary, low-spec computers. V1 targets offline, CPU-only tabular (CSV) classification and
 regression; the architecture leaves room for small CPU deep-learning models in V2.
+
+> Planning the next phase (guided Simple mode, from-scratch gradient boosting)? See
+> [`PLAN.md`](PLAN.md).
 
 ## Status
 
@@ -77,51 +80,51 @@ uv sync --project apps/engine
 pnpm install
 
 # Train from the CLI
-uv run --project apps/engine python -m tinytrain_engine train `
+uv run --project apps/engine python -m leanml_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression
 
 # Add 5-fold cross-validation, randomized search, class weights, and calibration
-uv run --project apps/engine python -m tinytrain_engine train `
+uv run --project apps/engine python -m leanml_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
   --cv 5 --tune --tune-iterations 12 --class-weight balanced --calibrate sigmoid
 
 # Override column types/names (repeatable): rename, force numeric, ignore
-uv run --project apps/engine python -m tinytrain_engine train `
+uv run --project apps/engine python -m leanml_engine train `
   --csv fixtures/datasets/iris.csv --target species --model random_forest `
   --rename "sepal length (cm)=sepal_length" --type sepal_length=numeric `
   --ignore "sepal width (cm)"
 
 # Train and export a portable bundle + HTML report, then predict with it
-uv run --project apps/engine python -m tinytrain_engine train `
+uv run --project apps/engine python -m leanml_engine train `
   --csv fixtures/datasets/iris.csv --target species --model logistic_regression `
   --drop "sepal width (cm)" --output artifacts/models/iris
-uv run --project apps/engine python -m tinytrain_engine predict `
+uv run --project apps/engine python -m leanml_engine predict `
   --bundle artifacts/models/iris --csv fixtures/datasets/iris.csv --output predictions.csv
 
 # List, filter, export, and delete local history
-uv run --project apps/engine python -m tinytrain_engine history --limit 10 --task classification
-uv run --project apps/engine python -m tinytrain_engine history --export history.csv --format csv
-uv run --project apps/engine python -m tinytrain_engine history --delete-job <job-id>
+uv run --project apps/engine python -m leanml_engine history --limit 10 --task classification
+uv run --project apps/engine python -m leanml_engine history --export history.csv --format csv
+uv run --project apps/engine python -m leanml_engine history --delete-job <job-id>
 
 # Profile or preview a dataset
-uv run --project apps/engine python -m tinytrain_engine inspect --csv fixtures/datasets/iris.csv
-uv run --project apps/engine python -m tinytrain_engine preview --csv fixtures/datasets/iris.csv --limit 5
+uv run --project apps/engine python -m leanml_engine inspect --csv fixtures/datasets/iris.csv
+uv run --project apps/engine python -m leanml_engine preview --csv fixtures/datasets/iris.csv --limit 5
 
 # Tests / lint / types
 uv run --project apps/engine pytest
 uv run --project apps/engine ruff check apps/engine/src apps/engine/tests
 uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/engine/src
 pnpm check:contracts
-pnpm --filter @tinytrain/desktop run typecheck
+pnpm --filter @leanml/desktop run typecheck
 
 # Desktop shell (development)
-pnpm --filter @tinytrain/desktop run dev
+pnpm --filter @leanml/desktop run dev
 
 # Bundle the engine, then build the Windows installer
 Push-Location apps/engine
 uv run pyinstaller build/engine.spec --noconfirm --distpath dist --workpath build/.pyi
 Pop-Location
-pnpm --filter @tinytrain/desktop run package
+pnpm --filter @leanml/desktop run package
 ```
 
 Everything must work with the network disabled at runtime. No telemetry, no auto-update.
@@ -130,7 +133,7 @@ Everything must work with the network disabled at runtime. No telemetry, no auto
 
 ```powershell
 # Drive a packaged build end to end and fail on any external network request
-node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\TinyTrain.exe
+node scripts/verify_packaged.mjs artifacts\installers\win-unpacked\LeanML.exe
 
 # Low-spec benchmark (OpenMP/BLAS capped to approximate a low-end CPU)
 uv run --project apps/engine python scripts/benchmark.py --threads 2

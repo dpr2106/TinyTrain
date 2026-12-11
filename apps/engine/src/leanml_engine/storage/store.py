@@ -17,7 +17,7 @@ from typing import Any
 
 from ..errors import InvalidRequest
 
-DATA_ENV = "TINYTRAIN_DATA_DIR"
+DATA_ENV = "LEANML_DATA_DIR"
 MAX_LIMIT = 500
 
 _SCHEMA = """
@@ -64,7 +64,7 @@ def default_data_dir() -> Path:
         return Path(override)
     local = os.environ.get("LOCALAPPDATA")
     base = Path(local) if local else Path.home() / ".local" / "share"
-    return base / "TinyTrain"
+    return base / "LeanML"
 
 
 def _data_dir(data_dir: str | Path | None) -> Path:
@@ -132,7 +132,7 @@ def record_run(
     log_event(event, data_dir=directory)
 
     try:
-        db_path = directory / "tinytrain.db"
+        db_path = directory / "leanml.db"
         directory.mkdir(parents=True, exist_ok=True)
         with _connect(db_path) as conn:
             conn.execute(
@@ -244,7 +244,7 @@ def list_runs(
 ) -> list[dict[str, Any]]:
     """Return recent runs, newest first. Returns ``[]`` on any storage error."""
     try:
-        db_path = _data_dir(data_dir) / "tinytrain.db"
+        db_path = _data_dir(data_dir) / "leanml.db"
         if not db_path.exists():
             return []
         where, values = _where(
@@ -271,7 +271,7 @@ def count_runs(
     before: str | None = None,
 ) -> int:
     try:
-        db_path = _data_dir(data_dir) / "tinytrain.db"
+        db_path = _data_dir(data_dir) / "leanml.db"
         if not db_path.exists():
             return 0
         where, values = _where(
@@ -296,7 +296,7 @@ def delete_run(
     if run_id is None and not job_id:
         raise InvalidRequest("history.delete needs an id or jobId")
     try:
-        db_path = _data_dir(data_dir) / "tinytrain.db"
+        db_path = _data_dir(data_dir) / "leanml.db"
         if not db_path.exists():
             return 0
         clauses: list[str] = []

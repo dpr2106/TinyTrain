@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.tinytrain.local/v1/training-result.schema.json",
+  "$id": "https://schemas.leanml.local/v1/training-result.schema.json",
   "title": "TrainingResult",
   "type": "object",
   "additionalProperties": true,
@@ -76,7 +76,9 @@
         "folds": { "type": "integer", "minimum": 2 },
         "scoring": { "type": "string" },
         "bestScore": { "type": "number" },
-        "bestParams": { "type": "object" }
+        "bestParams": { "type": "object" },
+        "defaultParams": { "type": "object" },
+        "searchSpace": { "type": "object" }
       }
     },
     "classWeight": { "enum": ["none", "balanced"] },

@@ -1,8 +1,8 @@
 {
-  "name": "@tinytrain/contracts",
+  "name": "@leanml/contracts",
   "version": "0.0.1",
   "private": true,
-  "description": "JSON Schema contracts shared by the TinyTrain UI and engine",
+  "description": "JSON Schema contracts shared by the LeanML UI and engine",
   "types": "./generated/v1.ts",
   "exports": {
     ".": {

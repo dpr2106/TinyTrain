@@ -1,4 +1,4 @@
-"""Command-line entrypoint for the TinyTrain engine."""
+"""Command-line entrypoint for the LeanML engine."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def _add_column_flags(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tinytrain-engine")
+    parser = argparse.ArgumentParser(prog="leanml-engine")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     train_parser = subparsers.add_parser("train", help="Train a model on a CSV and print metrics")
@@ -123,7 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     train_parser.add_argument("--calibration-folds", type=int, default=3)
     train_parser.add_argument("--cache-dir", default=None)
     train_parser.add_argument("--data-dir", default=None, help="Run history directory")
-    train_parser.add_argument("--output", default=None, help="Write a .tinytrain bundle here")
+    train_parser.add_argument("--output", default=None, help="Write a .leanml bundle here")
     train_parser.add_argument(
         "--drop",
         action="append",

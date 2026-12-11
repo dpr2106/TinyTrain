@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tinytrain_engine.data.schema import preview_frame
+from leanml_engine.data.schema import preview_frame
 
 
 def test_preview_is_json_safe() -> None:

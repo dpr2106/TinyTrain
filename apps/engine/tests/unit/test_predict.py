@@ -8,9 +8,9 @@ import joblib
 import pandas as pd
 import pytest
 
-from tinytrain_engine.errors import InvalidRequest
-from tinytrain_engine.inference.predict import load_bundle, predict_frame
-from tinytrain_engine.training.train import train_from_frame
+from leanml_engine.errors import InvalidRequest
+from leanml_engine.inference.predict import load_bundle, predict_frame
+from leanml_engine.training.train import train_from_frame
 
 
 def _training_frame() -> pd.DataFrame:

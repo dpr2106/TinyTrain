@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification, make_regression
 
-from tinytrain_engine.errors import InvalidRequest
-from tinytrain_engine.training.train import train_from_frame
+from leanml_engine.errors import InvalidRequest
+from leanml_engine.training.train import train_from_frame
 
 
 def _classification_frame() -> pd.DataFrame:

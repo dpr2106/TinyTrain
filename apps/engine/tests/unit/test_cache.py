@@ -6,9 +6,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tinytrain_engine.data import cache
-from tinytrain_engine.data.csv_loader import detect_encoding
-from tinytrain_engine.errors import DatasetParseError
+from leanml_engine.data import cache
+from leanml_engine.data.csv_loader import detect_encoding
+from leanml_engine.errors import DatasetParseError
 
 
 def test_load_dataset_writes_parquet_and_reuses_cache(

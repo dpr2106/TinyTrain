@@ -1,10 +1,10 @@
-# TinyTrain — Architecture (V1 / M7)
+# LeanML — Architecture (V1 / M7)
 
 ## Layers
 
 ```
 UI (Electron renderer, React/TS)
-  └─ preload bridge (typed window.tinytrain API)
+  └─ preload bridge (typed window.leanml API)
 Host (Electron main, Node)         # window, dialogs, engine supervision
   └─ stdio NDJSON JSON-RPC
 Engine service (long-lived Python) # job lifecycle, registries, validation
@@ -26,14 +26,14 @@ touches IPC, UI, or the database.
 3. **Train:** training worker loads Parquet, applies overrides, fits preprocessing *inside* each CV
    fold, optionally runs k-fold cross-validation and randomized hyperparameter search on the
    training split only, optionally calibrates probabilities with cross-validation, trains, evaluates
-   on a held-out split, and writes a versioned `.tinytrain` bundle. Overrides and calibration
+   on a held-out split, and writes a versioned `.leanml` bundle. Overrides and calibration
    settings are persisted in the bundle.
 4. **Events:** worker emits JSONL progress events → engine → UI, including `tuning` and per-fold
    `cross_validation` phases.
 5. **Predict:** `prediction.start` loads a bundle, re-applies stored column overrides, selects the
    stored feature set, and returns preview probabilities plus an optional CSV.
 6. **Export:** bundle + self-contained HTML report; prediction script and pinned requirements.
-7. **History:** each run is recorded best-effort to SQLite (`tinytrain.db`) and `logs/runs.jsonl`
+7. **History:** each run is recorded best-effort to SQLite (`leanml.db`) and `logs/runs.jsonl`
    under the data dir; `history.list/delete/export` and the `history` CLI manage recent runs.
 
 The desktop renderer is organized as three views over the same typed bridge: **Train** (import,

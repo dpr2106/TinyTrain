@@ -5,7 +5,7 @@
 
 ## Context
 
-TinyTrain is a fully offline, CPU-only desktop app whose ML engine is written in Python
+LeanML is a fully offline, CPU-only desktop app whose ML engine is written in Python
 (scikit-learn). We must bundle a Python runtime and ship a single installer that works with no
 network access. The team is one solo full-time developer on Windows.
 

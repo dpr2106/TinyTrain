@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Build a locally code-signed TinyTrain installer using a throwaway self-signed
+  Build a locally code-signed LeanML installer using a throwaway self-signed
   certificate. This exercises the electron-builder signing pipeline end to end.
 
 .DESCRIPTION
@@ -9,7 +9,7 @@
   SmartScreen will still warn end users. Use this only to prove the signing
   path works locally. For real distribution, obtain an OV/EV code-signing
   certificate and set CSC_LINK / CSC_KEY_PASSWORD (or configure Azure Trusted
-  Signing) before running `pnpm --filter @tinytrain/desktop run package`.
+  Signing) before running `pnpm --filter @leanml/desktop run package`.
 
 .PARAMETER SkipPackage
   Only create/export the certificate; do not run the electron-builder package.
@@ -32,14 +32,14 @@ if (-not $Password) {
 Write-Host 'Generating self-signed code-signing certificate...'
 $cert = New-SelfSignedCertificate `
   -Type CodeSigningCert `
-  -Subject 'CN=TinyTrain Dev Signing' `
+  -Subject 'CN=LeanML Dev Signing' `
   -CertStoreLocation 'Cert:\CurrentUser\My' `
   -KeyAlgorithm RSA `
   -KeyLength 3072 `
   -HashAlgorithm SHA256 `
   -NotAfter (Get-Date).AddYears(1)
 
-$pfxPath = Join-Path $env:TEMP 'tinytrain-dev-signing.pfx'
+$pfxPath = Join-Path $env:TEMP 'leanml-dev-signing.pfx'
 $secure = ConvertTo-SecureString -String $Password -Force -AsPlainText
 Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $secure | Out-Null
 
@@ -57,12 +57,12 @@ $env:CSC_KEY_PASSWORD = $Password
 Write-Host 'Packaging with electron-builder (signing enabled)...'
 Push-Location $repoRoot
 try {
-  pnpm --filter '@tinytrain/desktop' run package
+  pnpm --filter '@leanml/desktop' run package
 } finally {
   Pop-Location
 }
 
-$exe = Join-Path $repoRoot 'artifacts\installers\win-unpacked\TinyTrain.exe'
+$exe = Join-Path $repoRoot 'artifacts\installers\win-unpacked\LeanML.exe'
 if (Test-Path -LiteralPath $exe) {
   $sig = Get-AuthenticodeSignature -LiteralPath $exe
   Write-Host ''

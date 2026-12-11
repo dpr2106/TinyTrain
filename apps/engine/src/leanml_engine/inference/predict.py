@@ -1,4 +1,4 @@
-"""In-app batch inference for exported TinyTrain bundles."""
+"""In-app batch inference for exported LeanML bundles."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def load_bundle(path: str | Path, *, verify_integrity: bool = True) -> Bundle:
     except Exception as exc:  # noqa: BLE001 - surface as a typed request error
         raise InvalidRequest(f"could not load bundle: {exc}") from exc
     if not isinstance(artifact, dict) or "pipeline" not in artifact:
-        raise InvalidRequest("file is not a TinyTrain bundle")
+        raise InvalidRequest("file is not a LeanML bundle")
     version = str(artifact.get("formatVersion") or "")
     if version != SUPPORTED_BUNDLE_FORMAT:
         raise InvalidRequest(f"unsupported bundle format version: {version or 'missing'}")

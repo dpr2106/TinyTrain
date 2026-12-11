@@ -69,7 +69,7 @@ function metricLines(result: Json): string[] {
 }
 
 export function buildRunSummary(result: Json): string {
-  const lines: string[] = ['TinyTrain run summary']
+  const lines: string[] = ['LeanML run summary']
   lines.push(`Job: ${text(result['jobId'])}`)
   lines.push(`Model: ${text(result['modelLabel'] ?? result['model'])}`)
   lines.push(`Task: ${text(result['task'])}`)

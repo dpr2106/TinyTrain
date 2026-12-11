@@ -1,5 +1,5 @@
-appId: com.tinytrain.app
-productName: TinyTrain
+appId: com.leanml.app
+productName: LeanML
 directories:
   output: ../../artifacts/installers
 files:
@@ -8,7 +8,7 @@ files:
 extraResources:
   - from: ../../fixtures/datasets/iris.csv
     to: fixtures/iris.csv
-  - from: ../engine/dist/tinytrain-engine
+  - from: ../engine/dist/leanml-engine
     to: engine
 win:
   target:

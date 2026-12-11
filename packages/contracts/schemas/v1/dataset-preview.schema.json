@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.tinytrain.local/v1/dataset-preview.schema.json",
+  "$id": "https://schemas.leanml.local/v1/dataset-preview.schema.json",
   "title": "DatasetPreview",
   "type": "object",
   "additionalProperties": false,

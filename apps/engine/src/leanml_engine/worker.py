@@ -90,7 +90,7 @@ def _run_training(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tinytrain-engine worker")
+    parser = argparse.ArgumentParser(prog="leanml-engine worker")
     parser.add_argument("--job", required=True)
     parser.add_argument("--result", required=True)
     args = parser.parse_args(argv)

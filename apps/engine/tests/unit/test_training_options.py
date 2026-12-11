@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 
-from tinytrain_engine.errors import InsufficientData, InvalidRequest
-from tinytrain_engine.training.train import train_from_frame
+from leanml_engine.errors import InsufficientData, InvalidRequest
+from leanml_engine.training.train import train_from_frame
 
 
 def _frame() -> pd.DataFrame:
@@ -53,6 +53,9 @@ def test_tuning_searches_and_reports_best_params() -> None:
     assert tuning["iterations"] == 3
     assert "model__C" in tuning["bestParams"]
     assert "bestScore" in tuning
+    assert "model__C" in tuning["defaultParams"]
+    assert "model__C" in tuning["searchSpace"]
+    assert isinstance(tuning["searchSpace"]["model__C"], list)
     assert result["metrics"]["accuracy"] >= 0.6
 
 

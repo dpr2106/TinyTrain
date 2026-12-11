@@ -25,7 +25,7 @@ export {}
 
 declare global {
   interface Window {
-    tinytrain: {
+    leanml: {
       handshake: () => Promise<unknown>
       getStatus: () => Promise<unknown>
       train: (options: TrainOptions) => Promise<TrainResponse>

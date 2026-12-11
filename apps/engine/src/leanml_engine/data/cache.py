@@ -34,7 +34,7 @@ from .csv_loader import (
     load_csv,
 )
 
-CACHE_ENV = "TINYTRAIN_CACHE_DIR"
+CACHE_ENV = "LEANML_CACHE_DIR"
 STREAM_THRESHOLD_BYTES = 32 * 1024 * 1024
 CHUNK_ROWS = 100_000
 
@@ -102,7 +102,7 @@ def default_cache_dir() -> Path:
         return Path(override)
     local = os.environ.get("LOCALAPPDATA")
     base = Path(local) if local else Path.home() / ".cache"
-    return base / "TinyTrain" / "cache"
+    return base / "LeanML" / "cache"
 
 
 def _fingerprint(path: Path) -> str:

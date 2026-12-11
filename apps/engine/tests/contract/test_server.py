@@ -46,10 +46,10 @@ def _next(sink: queue.Queue[str | None], deadline: float) -> dict[str, Any]:
 class Engine:
     def __init__(self, cache_dir: Path) -> None:
         env = os.environ.copy()
-        env["TINYTRAIN_CACHE_DIR"] = str(cache_dir)
-        env["TINYTRAIN_DATA_DIR"] = str(cache_dir.parent / "data")
+        env["LEANML_CACHE_DIR"] = str(cache_dir)
+        env["LEANML_DATA_DIR"] = str(cache_dir.parent / "data")
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "tinytrain_engine", "serve"],
+            [sys.executable, "-m", "leanml_engine", "serve"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -383,7 +383,7 @@ def test_codec_sanitizes_non_finite_floats() -> None:
     import io
     import math
 
-    from tinytrain_engine.protocol.codec import write_message
+    from leanml_engine.protocol.codec import write_message
 
     buffer = io.StringIO()
     write_message({"r2": math.nan, "nested": [math.inf, -math.inf, 0.5]}, stream=buffer)
@@ -392,7 +392,7 @@ def test_codec_sanitizes_non_finite_floats() -> None:
 
 
 def test_job_enforces_max_seconds_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tinytrain_engine.protocol import server
+    from leanml_engine.protocol import server
 
     captured: list[dict[str, Any]] = []
     monkeypatch.setattr(server, "_error", lambda req_id, code, msg, kind: captured.append({

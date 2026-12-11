@@ -1,13 +1,13 @@
-# TinyTrain — Remaining Work (TODO)
+# LeanML — Remaining Work (TODO)
 
-_Last updated: 2026-12-10. Everything below is post-M7. Verify before starting that the tree is clean
+_Last updated: 2026-12-11. Everything below is post-M7. Verify before starting that the tree is clean
 and `git pull` is current. Items marked `[x]` were verified in the current working tree._
 
 ## Verification commands
 
 ```powershell
-pnpm --filter @tinytrain/desktop run typecheck
-pnpm --filter @tinytrain/desktop run build
+pnpm --filter @leanml/desktop run typecheck
+pnpm --filter @leanml/desktop run build
 pnpm check:contracts
 uv run --project apps/engine pytest -q
 uv run --project apps/engine ruff check apps/engine/src apps/engine/tests
@@ -31,17 +31,16 @@ uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml apps/
 
 Status: renderer polish is complete; distribution/class-balance/residual charts are wired end-to-end
 (engine profile + metrics → contract → UI). Topbar responsive collapse and main error `aria-live`
-landed; contrast audit done. All verification commands above pass and commits are pushed to
-`origin/main`.
+landed; contrast audit done. The tuning panel now exposes `searchSpace`/`defaultParams` from the
+engine (contract regenerated) and renders a best-vs-default comparison. All verification commands
+above pass and commits are pushed to `origin/main`.
 
 Next, in priority order:
 
 1. **Quick renderer wins:** inline per-column `rename`/`type` in the feature pane (today only in the
    advanced panel); consolidate per-panel `.error` blocks into one error surface; edge-state sanity
    pass (mismatched predict schema, empty history, tiny datasets).
-2. **Tuning panel:** engine tuning result should expose `searchSpace` and `defaultParams` so the UI can
-   show best params **vs** defaults (iterations/folds/scoring already shown).
-3. **Backend-dependent / heavy:** predicted-vs-actual scatter (optional); clean-directory
+2. **Backend-dependent / heavy:** predicted-vs-actual scatter (optional); clean-directory
    fresh-install offline check; code signing (blocked on a cert); V1.1/V2 model providers
    (CatBoost/LightGBM/XGBoost) behind `ModelProvider`; renderer migration to `packages/ui`;
    refresh docs screenshots.
@@ -61,8 +60,8 @@ Next, in priority order:
 
 - [x] `scripts/verify_packaged.mjs` now also opens **History** (asserts rows rendered) and
       **Predict** (asserts the view renders), still failing on any external `http(s)`/`ws(s)` request.
-- [x] Fully drive a predict *scoring* run end-to-end via `TINYTRAIN_TEST` hooks
-      (`TINYTRAIN_TEST_BUNDLE`, `TINYTRAIN_TEST_CSV`, `TINYTRAIN_TEST_EXPORT_DIR`, `TINYTRAIN_TEST_SAVE_PATH`)
+- [x] Fully drive a predict *scoring* run end-to-end via `LEANML_TEST` hooks
+      (`LEANML_TEST_BUNDLE`, `LEANML_TEST_CSV`, `LEANML_TEST_EXPORT_DIR`, `LEANML_TEST_SAVE_PATH`)
       in `apps/desktop/src/main/index.ts`; `scripts/verify_packaged.mjs` now enables export, runs predict,
       and asserts preview rows.
 - [ ] Re-run the clean-directory / fresh-install offline checks after adding those flows.
@@ -125,8 +124,9 @@ The engine already returns everything below; these are renderer-only improvement
 - [x] ROC/calibration charts: axis labels, 0.0/0.5/1.0 ticks, and a numeric text summary for
       screen readers.
 - [x] Per-fold CV scores list/sparkline (currently only mean±std) so variance is visible.
-- [ ] Tuning panel: show search space, best params **vs** defaults, and iterations/folds used.
-      (iterations/folds/scoring now shown; search space + defaults comparison still missing.)
+- [x] Tuning panel: show search space, best params **vs** defaults, and iterations/folds used.
+      (Engine now emits `searchSpace`/`defaultParams`; contract + UI comparison and search-space
+      list landed.)
 - [x] Feature importance: add a sort toggle, show sign for linear models, and tooltips defining
       permutation vs impurity importance.
 - [x] Regression: residual histogram or predicted-vs-actual scatter (not just quantile chips).
@@ -193,7 +193,7 @@ The engine already returns everything below; these are renderer-only improvement
 ## Priority 4 — V1.1 / V2 model providers (architecture-only today)
 
 - [ ] Implement optional providers behind the existing `ModelProvider` contract in
-      `apps/engine/src/tinytrain_engine/models/registry.py`:
+      `apps/engine/src/leanml_engine/models/registry.py`:
       - V1.1: LightGBM and XGBoost (classification + regression).
       - V2: small CPU Torch MLP (classification + regression).
 - [ ] Keep them optional (extras in `apps/engine/pyproject.toml`) so the default install stays
@@ -215,8 +215,8 @@ The engine already returns everything below; these are renderer-only improvement
 - Contracts are the source of truth: `packages/contracts/schemas/v1/*.schema.json`; regenerate with
   `pnpm generate:contracts` and never hand-edit `packages/contracts/generated/v1.ts`.
 - Engine result keys for diagnostics live in
-  `apps/engine/src/tinytrain_engine/evaluation/metrics.py`
+  `apps/engine/src/leanml_engine/evaluation/metrics.py`
   (`rocCurve`, `calibrationCurve`, `perClass`, `confusionMatrix`, `residualQuantiles`, `brierScore`).
-- Bundle loading / drift checks: `apps/engine/src/tinytrain_engine/inference/predict.py`.
+- Bundle loading / drift checks: `apps/engine/src/leanml_engine/inference/predict.py`.
 - IPC bridge: `apps/desktop/src/main/index.ts`, `engine.ts`, `src/preload/index.ts`,
   `src/shared/types.ts`, `src/renderer/src/env.d.ts`.

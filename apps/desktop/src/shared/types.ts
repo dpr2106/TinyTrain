@@ -3,7 +3,7 @@ import type {
   PredictionResult,
   TrainingRequest,
   TrainingResult
-} from '@tinytrain/contracts'
+} from '@leanml/contracts'
 
 export type Task = 'auto' | 'classification' | 'regression'
 

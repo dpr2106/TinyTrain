@@ -35,15 +35,15 @@ export class EngineClient extends EventEmitter {
   private engineCommand(): { command: string; args: string[] } {
     if (app.isPackaged) {
       return {
-        command: join(process.resourcesPath, 'engine', 'tinytrain-engine.exe'),
+        command: join(process.resourcesPath, 'engine', 'leanml-engine.exe'),
         args: ['serve']
       }
     }
     const projectDir =
-      process.env['TINYTRAIN_ENGINE_DIR'] ?? resolve(app.getAppPath(), '..', 'engine')
+      process.env['LEANML_ENGINE_DIR'] ?? resolve(app.getAppPath(), '..', 'engine')
     return {
       command: 'uv',
-      args: ['run', '--project', projectDir, 'python', '-m', 'tinytrain_engine', 'serve']
+      args: ['run', '--project', projectDir, 'python', '-m', 'leanml_engine', 'serve']
     }
   }
 

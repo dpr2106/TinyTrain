@@ -36,7 +36,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:contracts
-      - run: pnpm --filter @tinytrain/desktop run lint
-      - run: pnpm --filter @tinytrain/desktop run test
-      - run: pnpm --filter @tinytrain/desktop run typecheck
-      - run: pnpm --filter @tinytrain/desktop run build
+      - run: pnpm --filter @leanml/desktop run lint
+      - run: pnpm --filter @leanml/desktop run test
+      - run: pnpm --filter @leanml/desktop run typecheck
+      - run: pnpm --filter @leanml/desktop run build

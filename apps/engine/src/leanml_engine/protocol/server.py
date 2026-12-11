@@ -99,7 +99,7 @@ def _worker_command(job_file: Path, result_file: Path) -> list[str]:
     args = ["worker", "--job", str(job_file), "--result", str(result_file)]
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
-    return [sys.executable, "-m", "tinytrain_engine", *args]
+    return [sys.executable, "-m", "leanml_engine", *args]
 
 
 def _kill_tree(proc: subprocess.Popen[str]) -> None:
@@ -453,7 +453,7 @@ def _start_job(request_id: Any, params: dict[str, Any], kind: str) -> None:
             "dropColumns": drop_columns,
         }
 
-    work_dir = Path(tempfile.mkdtemp(prefix=f"tinytrain-{job_id}-"))
+    work_dir = Path(tempfile.mkdtemp(prefix=f"leanml-{job_id}-"))
     job = Job(job_id, request_id, spec, work_dir, kind=kind, max_seconds=max_seconds)
     with _JOBS_LOCK:
         if job_id in _JOBS:

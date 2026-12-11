@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from tinytrain_engine.data.schema import profile_frame, suggest_target
+from leanml_engine.data.schema import profile_frame, suggest_target
 
 
 def test_suggest_target_prefers_named_label() -> None:

@@ -3,8 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from tinytrain_engine.errors import InsufficientData, InvalidRequest
-from tinytrain_engine.training.train import train_from_frame
+from leanml_engine.errors import InsufficientData, InvalidRequest
+from leanml_engine.training.train import train_from_frame
 
 
 def _frame() -> pd.DataFrame:
